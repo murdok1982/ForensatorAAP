@@ -1,0 +1,145 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --color-base: #0a0e1a;
+  --color-surface: #131825;
+  --color-elevated: #1a2035;
+  --color-border: #2a3148;
+  --color-primary: #06a7ef;
+  --color-success: #12b76a;
+  --color-warning: #f79009;
+  --color-error: #f04438;
+  --color-info: #2e90fa;
+  --color-text-primary: #e4e7ec;
+  --color-text-secondary: #98a2b3;
+  --color-text-muted: #667085;
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  font-family: "Inter", system-ui, sans-serif;
+  background-color: var(--color-base);
+  color: var(--color-text-primary);
+  overflow: hidden;
+}
+
+:focus-visible {
+  outline: 2px solid #06a7ef;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 3px rgba(6, 167, 239, 0.3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--color-base);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--color-border);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-text-muted);
+}
+
+@layer components {
+  .btn-primary {
+    @apply bg-primary hover:bg-primary-hover text-base font-medium px-4 py-2 rounded-lg transition-colors duration-150;
+  }
+
+  .btn-secondary {
+    @apply bg-elevated hover:bg-border text-text-primary font-medium px-4 py-2 rounded-lg border border-border transition-colors duration-150;
+  }
+
+  .btn-danger {
+    @apply bg-error hover:bg-red-700 text-white font-medium px-4 py-2 rounded-lg transition-colors duration-150;
+  }
+
+  .input-field {
+    @apply bg-surface border border-border rounded-lg px-3 py-2 text-text-primary placeholder-text-muted focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors duration-150;
+  }
+
+  .card {
+    @apply bg-surface border border-border rounded-xl p-5;
+  }
+
+  .badge {
+    @apply inline-flex items-center px-2 py-0.5 rounded-full text-caption font-medium;
+  }
+
+  .badge-success {
+    @apply badge bg-success-muted text-success;
+  }
+
+  .badge-warning {
+    @apply badge bg-warning-muted text-warning;
+  }
+
+  .badge-error {
+    @apply badge bg-error-muted text-error;
+  }
+
+  .badge-info {
+    @apply badge bg-info-muted text-info;
+  }
+
+  .badge-primary {
+    @apply badge bg-primary-muted text-primary;
+  }
+}
+
+@layer utilities {
+  .animate-shimmer {
+    animation: shimmer 1.5s infinite linear;
+  }
+
+  .animate-slide-in-right {
+    animation: slideInRight 200ms ease-out;
+  }
+
+  .border-l-3 {
+    border-left-width: 3px;
+  }
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes slideInRight {
+  0% {
+    transform: translateX(100%);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}

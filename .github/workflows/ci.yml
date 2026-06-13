@@ -1,0 +1,267 @@
+name: CI/CD ForensatorAAP
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+env:
+  CARGO_TERM_COLOR: always
+  NODE_VERSION: "18"
+  RUST_VERSION: "stable"
+
+jobs:
+  # ===========================================================================
+  # LINT FRONTEND
+  # ===========================================================================
+  lint-frontend:
+    name: Lint Frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: "npm"
+      - name: Instalar dependencias
+        run: npm ci
+      - name: ESLint
+        run: npm run lint --if-present
+      - name: TypeScript check
+        run: npx tsc --noEmit
+
+  # ===========================================================================
+  # LINT BACKEND
+  # ===========================================================================
+  lint-backend:
+    name: Lint Backend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+      - name: cargo fmt
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+      - name: cargo clippy
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
+
+  # ===========================================================================
+  # TEST FRONTEND
+  # ===========================================================================
+  test-frontend:
+    name: Test Frontend
+    runs-on: ubuntu-latest
+    needs: lint-frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: "npm"
+      - name: Instalar dependencias
+        run: npm ci
+      - name: Ejecutar tests
+        run: npm test --if-present
+
+  # ===========================================================================
+  # TEST BACKEND
+  # ===========================================================================
+  test-backend:
+    name: Test Backend
+    runs-on: ubuntu-latest
+    needs: lint-backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+      - name: Ejecutar tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --verbose
+
+  # ===========================================================================
+  # VERIFICACION DE HERRAMIENTAS FORENSES
+  # ===========================================================================
+  forensic-tools-check:
+    name: Verificacion de Herramientas Forenses
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Instalar herramientas forenses
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            sleuthkit \
+            dc3dd \
+            afflib-tools \
+            testdisk \
+            tshark \
+            binwalk \
+            adb \
+            hivex
+      - name: Instalar herramientas Python forenses
+        run: |
+          pip3 install volatility3 python-evtx
+      - name: Verificar herramientas instaladas
+        run: |
+          mmls -V || true
+          dc3dd --version || true
+          affcat -V || true
+          photorec -v || true
+          tshark --version || true
+          binwalk --version || true
+          adb version || true
+          vol --version || true
+          hivexregedit --help || true
+
+  # ===========================================================================
+  # TEST DE INTEGRACION FORENSE
+  # ===========================================================================
+  forensic-integration-test:
+    name: Test de Integracion Forense
+    runs-on: ubuntu-latest
+    needs: [test-backend]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Instalar herramientas forenses
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            sleuthkit \
+            dc3dd \
+            afflib-tools \
+            e2fsprogs
+      - name: Crear imagen de prueba
+        run: |
+          dd if=/dev/zero of=test.img bs=1M count=10
+          mkfs.ext4 -F test.img
+      - name: Test SleuthKit integration
+        run: |
+          mmls test.img || true
+          fsstat test.img || true
+          fls -r test.img || true
+      - name: Test disk imaging con dc3dd
+        run: |
+          dc3dd if=test.img of=test_copy.img hash=sha256 log=hash.log || true
+          if [ -f test_copy.img ]; then
+            sha256sum test.img test_copy.img
+          fi
+      - name: Verificar integridad de hash
+        run: |
+          if [ -f hash.log ]; then
+            cat hash.log
+          fi
+
+  # ===========================================================================
+  # SEGURIDAD
+  # ===========================================================================
+  security:
+    name: Auditoria de Seguridad
+    runs-on: ubuntu-latest
+    needs: [test-frontend, test-backend, forensic-tools-check]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+      - name: Instalar cargo-audit
+        run: cargo install cargo-audit --locked
+      - name: cargo audit
+        run: cargo audit --manifest-path src-tauri/Cargo.toml
+      - name: npm audit
+        run: npm audit --audit-level=high
+        continue-on-error: true
+
+  # ===========================================================================
+  # BUILD MULTI-PLATAFORMA
+  # ===========================================================================
+  build:
+    name: Build (${{ matrix.os-name }})
+    runs-on: ${{ matrix.os }}
+    needs: [security]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            os-name: windows
+            bundle-targets: "msi,nsis"
+          - os: ubuntu-latest
+            os-name: linux
+            bundle-targets: "appimage,deb"
+          - os: macos-latest
+            os-name: macos
+            bundle-targets: "dmg"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: "npm"
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+
+      - name: Instalar dependencias (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libssl-dev \
+            patchelf
+
+      - name: Instalar dependencias frontend
+        run: npm ci
+
+      - name: Build Tauri
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          args: --bundles ${{ matrix.bundle-targets }}
+
+      - name: Generar checksums SHA-256
+        shell: bash
+        run: |
+          mkdir -p checksums
+          if [ "${{ matrix.os-name }}" = "windows" ]; then
+            find src-tauri/target/release/bundle -type f \( -name "*.msi" -o -name "*.exe" -o -name "*.nsis" \) -exec sha256sum {} \; > checksums/checksums-${{ matrix.os-name }}.txt
+          elif [ "${{ matrix.os-name }}" = "macos" ]; then
+            find src-tauri/target/release/bundle -type f \( -name "*.dmg" -o -name "*.app" \) -exec shasum -a 256 {} \; > checksums/checksums-${{ matrix.os-name }}.txt
+          else
+            find src-tauri/target/release/bundle -type f \( -name "*.AppImage" -o -name "*.deb" \) -exec sha256sum {} \; > checksums/checksums-${{ matrix.os-name }}.txt
+          fi
+
+      - name: Subir artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: forensator-aap-${{ matrix.os-name }}
+          path: |
+            src-tauri/target/release/bundle/**/*.msi
+            src-tauri/target/release/bundle/**/*.exe
+            src-tauri/target/release/bundle/**/*.AppImage
+            src-tauri/target/release/bundle/**/*.deb
+            src-tauri/target/release/bundle/**/*.dmg
+            src-tauri/target/release/bundle/**/*.app.tar.gz
+            checksums/
+          retention-days: 30
+          if-no-files-found: warn

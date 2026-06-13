@@ -1,0 +1,39 @@
+# ==============================================================================
+# ForensatorAAP - Docker Compose para Desarrollo
+# ==============================================================================
+
+services:
+  dev:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    container_name: forensator-aap-dev
+    privileged: true
+    devices:
+      - /dev/bus/usb:/dev/bus/usb
+    volumes:
+      # Codigo fuente (hot reload)
+      - ./src:/workspace/src
+      - ./src-tauri/src:/workspace/src-tauri/src
+      - ./public:/workspace/public
+      - ./index.html:/workspace/index.html
+      # Evidencia persistente (bind mounts)
+      - ./evidence:/workspace/evidence
+      - ./reports:/workspace/reports
+      - ./temp:/workspace/temp
+      # Volumenes nombrados para logs
+      - forensator-logs:/workspace/logs
+      # Configuracion
+      - ./config/tools.json:/workspace/config/tools.json:ro
+    ports:
+      - "1420:1420"
+    environment:
+      - TAURI_DEBUG=1
+      - RUST_LOG=debug
+      - RUST_BACKTRACE=1
+      - NODE_ENV=development
+    command: npm run dev
+
+volumes:
+  forensator-logs:
+    driver: local

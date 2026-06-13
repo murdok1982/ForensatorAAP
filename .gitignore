@@ -1,0 +1,94 @@
+# ==============================================================================
+# ForensatorAAP - .gitignore
+# Plataforma Forense Digital - Tauri 2 + Rust + React
+# ==============================================================================
+
+# --- Frontend (Node/Vite/React) ---
+node_modules/
+dist/
+build/
+.env
+.env.local
+.env.*.local
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.DS_Store
+Thumbs.db
+.eslintcache
+*.tsbuildinfo
+.next/
+
+# --- Backend (Rust/Tauri) ---
+target/
+**/*.rs.bk
+*.pdb
+forensator.db
+forensator.db-shm
+forensator.db-wal
+forensator.db-journal
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+
+# --- Tauri ---
+src-tauri/gen/
+src-tauri/target/
+
+# --- IDE y Editores ---
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo
+*~
+*.sublime-project
+*.sublime-workspace
+*.code-workspace
+
+# --- Evidencia Forense (NUNCA commitear) ---
+evidence/
+reports/output/
+reports/drafts/
+reports/final/
+temp/
+*.E01
+*.E02
+*.aff4
+*.raw
+*.dd
+*.img
+*.pcap
+*.pcapng
+*.cap
+*.mem
+*.vmem
+*.vmss
+*.vmsn
+
+# --- Logs ---
+logs/
+*.log
+
+# --- Secrets y Configuracion Sensible ---
+*.pem
+*.key
+*.crt
+*.pfx
+*.p12
+credentials.json
+config/secrets.*
+config/settings.json
+*.keystore
+*.jks
+
+# --- OpenCode ---
+.opencode/
+
+# --- OS ---
+desktop.ini
+ehthumbs.db
+Icon?

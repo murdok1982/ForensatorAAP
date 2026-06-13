@@ -1,0 +1,110 @@
+{
+  "disk_imaging": {
+    "dd": {
+      "path": "/bin/dd",
+      "description": "Copia de bajo nivel de dispositivos y archivos"
+    },
+    "dc3dd": {
+      "path": "/usr/bin/dc3dd",
+      "description": "Version mejorada de dd para forense con hashlog"
+    },
+    "affcopy": {
+      "path": "/usr/bin/affcopy",
+      "description": "Conversion de formatos de imagen forense (AFF4)"
+    }
+  },
+  "sleuthkit": {
+    "mmls": {
+      "path": "/usr/bin/mmls",
+      "description": "Muestra la tabla de particiones de una imagen"
+    },
+    "fsstat": {
+      "path": "/usr/bin/fsstat",
+      "description": "Muestra detalles del sistema de archivos"
+    },
+    "fls": {
+      "path": "/usr/bin/fls",
+      "description": "Lista archivos y directorios de una imagen"
+    },
+    "istat": {
+      "path": "/usr/bin/istat",
+      "description": "Muestra metadatos de un inode"
+    },
+    "icat": {
+      "path": "/usr/bin/icat",
+      "description": "Extrae el contenido de un archivo por inode"
+    },
+    "ils": {
+      "path": "/usr/bin/ils",
+      "description": "Lista inodes de un sistema de archivos"
+    }
+  },
+  "file_carving": {
+    "photorec": {
+      "path": "/usr/bin/photorec",
+      "description": "Recuperacion de archivos por firmas (file carving)"
+    },
+    "testdisk": {
+      "path": "/usr/bin/testdisk",
+      "description": "Recuperacion de particiones perdidas"
+    }
+  },
+  "memory": {
+    "volatility3": {
+      "path": "/usr/local/bin/vol",
+      "description": "Framework de analisis de memoria volatil"
+    },
+    "lime": {
+      "path": "/usr/local/bin/lime",
+      "description": "Adquisicion de memoria para Linux (LiME)"
+    },
+    "winpmem": {
+      "path": "C:\\Tools\\winpmem.exe",
+      "description": "Adquisicion de memoria para Windows (WinPMem)"
+    }
+  },
+  "network": {
+    "tshark": {
+      "path": "/usr/bin/tshark",
+      "description": "Analizador de protocolos de red (Wireshark CLI)"
+    }
+  },
+  "firmware": {
+    "binwalk": {
+      "path": "/usr/bin/binwalk",
+      "description": "Analisis de firmware y busqueda de archivos embebidos"
+    }
+  },
+  "mobile": {
+    "adb": {
+      "path": "/usr/bin/adb",
+      "description": "Android Debug Bridge para adquisicion de dispositivos Android"
+    },
+    "idevice_id": {
+      "path": "/usr/bin/idevice_id",
+      "description": "Identificacion de dispositivos iOS conectados"
+    },
+    "idevicebackup2": {
+      "path": "/usr/bin/idevicebackup2",
+      "description": "Extraccion de backups de dispositivos iOS"
+    }
+  },
+  "registry": {
+    "hivexregedit": {
+      "path": "/usr/bin/hivexregedit",
+      "description": "Parsing y extraccion de datos del Registry de Windows"
+    }
+  },
+  "event_logs": {
+    "evtxdump": {
+      "path": "/usr/local/bin/evtxdump",
+      "description": "Extraccion de Windows Event Logs (EVTX)"
+    }
+  },
+  "defaults": {
+    "hashAlgorithms": ["sha256", "md5"],
+    "imageFormat": "raw",
+    "reportFormat": "pdf",
+    "language": "es-ES"
+  }
+}

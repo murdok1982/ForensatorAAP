@@ -1,0 +1,9 @@
+{
+  "identifier": "default",
+  "description": "Permisos por defecto para ForensatorAAP",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "shell:allow-open"
+  ]
+}
