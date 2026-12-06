@@ -5,7 +5,8 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-export function formatBytes(bytes: number): string {
+export function formatBytes(bytes: number | null | undefined): string {
+  if (bytes === null || bytes === undefined) return "—";
   if (bytes === 0) return "0 B";
   const k = 1024;
   const sizes = ["B", "KB", "MB", "GB", "TB"];
@@ -49,7 +50,7 @@ export function getStatusColor(status: string): string {
   }
 }
 
-export function getPriorityColor(priority: string): string {
+export function getPriorityColor(priority: string | null | undefined): string {
   switch (priority) {
     case "critical":
       return "text-error";
