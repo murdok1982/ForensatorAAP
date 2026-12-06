@@ -29,7 +29,7 @@
 
 ### Calidad
 
-- 45 tests de núcleo, 5 de integración y 5 de frontend.
+- 45 tests de núcleo, 7 de backend (2 PDF + 5 integración) y 5 de frontend.
 - ESLint 9 flat config, Vitest, Vite 8.
 - CI corregida para la rama `master`, auditoría de producción y build matrix.
 
