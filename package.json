@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "lint": "eslint . --report-unused-disable-directives --max-warnings 0",
     "test": "vitest run",
-    "audit:prod": "npm audit --omit=dev --audit-level=high"
+    "audit:prod": "npm audit --omit=dev --audit-level=high",
+    "tauri": "tauri"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.101.0",
