@@ -61,7 +61,10 @@ pub async fn detect_filesystem(image: &str) -> Result<Vec<PartitionInfo>> {
         if stderr.contains("Cannot determine partition system type") {
             return Ok(Vec::new());
         }
-        return Err(ForensatorError::ExternalTool(format!("mmls error: {}", stderr)));
+        return Err(ForensatorError::ExternalTool(format!(
+            "mmls error: {}",
+            stderr
+        )));
     }
 
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -82,7 +85,9 @@ fn parse_mmls_output(output: &str) -> Vec<PartitionInfo> {
             continue;
         }
 
-        let slot_idx = parts.iter().position(|p| p.chars().all(|c| c.is_ascii_digit()));
+        let slot_idx = parts
+            .iter()
+            .position(|p| p.chars().all(|c| c.is_ascii_digit()));
         let slot = match slot_idx {
             Some(idx) => match parts[idx].parse::<u32>() {
                 Ok(s) => s,
@@ -91,7 +96,8 @@ fn parse_mmls_output(output: &str) -> Vec<PartitionInfo> {
             None => continue,
         };
 
-        let numeric_parts: Vec<&str> = parts.iter()
+        let numeric_parts: Vec<&str> = parts
+            .iter()
             .filter(|p| p.chars().all(|c| c.is_ascii_digit()))
             .copied()
             .collect();
@@ -133,7 +139,10 @@ pub async fn get_fs_info(image: &str, offset: u64) -> Result<FileSystemInfo> {
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(ForensatorError::ExternalTool(format!("fsstat error: {}", stderr)));
+        return Err(ForensatorError::ExternalTool(format!(
+            "fsstat error: {}",
+            stderr
+        )));
     }
 
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -223,7 +232,12 @@ fn detect_fs_type_from_output(output: &str) -> String {
 
 pub async fn list_files(image: &str, offset: u64, recursive: bool) -> Result<Vec<FileEntry>> {
     let offset_str = offset.to_string();
-    let mut args = vec![image.to_string(), "-o".to_string(), offset_str, "-r".to_string()];
+    let mut args = vec![
+        image.to_string(),
+        "-o".to_string(),
+        offset_str,
+        "-r".to_string(),
+    ];
 
     if !recursive {
         args = vec![image.to_string(), "-o".to_string(), offset.to_string()];
@@ -239,7 +253,10 @@ pub async fn list_files(image: &str, offset: u64, recursive: bool) -> Result<Vec
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(ForensatorError::ExternalTool(format!("fls error: {}", stderr)));
+        return Err(ForensatorError::ExternalTool(format!(
+            "fls error: {}",
+            stderr
+        )));
     }
 
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -314,7 +331,10 @@ pub async fn get_file_metadata(image: &str, offset: u64, inode: u64) -> Result<F
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(ForensatorError::ExternalTool(format!("istat error: {}", stderr)));
+        return Err(ForensatorError::ExternalTool(format!(
+            "istat error: {}",
+            stderr
+        )));
     }
 
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -390,7 +410,10 @@ pub async fn extract_file(image: &str, offset: u64, inode: u64, dest: &str) -> R
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(ForensatorError::ExternalTool(format!("icat error: {}", stderr)));
+        return Err(ForensatorError::ExternalTool(format!(
+            "icat error: {}",
+            stderr
+        )));
     }
 
     tokio::fs::write(dest, &output.stdout).await?;
@@ -417,7 +440,10 @@ pub async fn list_deleted_files(image: &str, offset: u64) -> Result<Vec<FileEntr
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(ForensatorError::ExternalTool(format!("fls -d error: {}", stderr)));
+        return Err(ForensatorError::ExternalTool(format!(
+            "fls -d error: {}",
+            stderr
+        )));
     }
 
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -444,7 +470,10 @@ pub async fn list_inodes(image: &str, offset: u64) -> Result<Vec<FileEntry>> {
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(ForensatorError::ExternalTool(format!("ils error: {}", stderr)));
+        return Err(ForensatorError::ExternalTool(format!(
+            "ils error: {}",
+            stderr
+        )));
     }
 
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -504,7 +533,10 @@ pub async fn extract_block(image: &str, offset: u64, block_addr: u64) -> Result<
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(ForensatorError::ExternalTool(format!("blkcat error: {}", stderr)));
+        return Err(ForensatorError::ExternalTool(format!(
+            "blkcat error: {}",
+            stderr
+        )));
     }
 
     Ok(output.stdout.to_vec())
@@ -528,7 +560,10 @@ pub async fn generate_timeline(image: &str, offset: u64) -> Result<Vec<TimelineE
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(ForensatorError::ExternalTool(format!("fls -m error: {}", stderr)));
+        return Err(ForensatorError::ExternalTool(format!(
+            "fls -m error: {}",
+            stderr
+        )));
     }
 
     let stdout = String::from_utf8_lossy(&output.stdout);
