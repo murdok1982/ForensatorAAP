@@ -7,7 +7,7 @@ SQLite y herramientas externas. No hay servidor HTTP ni telemetría.
 
 ## Autenticación
 
-- Sin credenciales por defecto.
+- Sin credenciales por defecto; el verificador bcrypt público de la migración inicial fue destruido.
 - Bootstrap solo si no existe administrador activo.
 - bcrypt cost 12.
 - Token aleatorio de 244 bits; en BD solo SHA-256.
