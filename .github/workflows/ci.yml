@@ -2,195 +2,142 @@ name: CI/CD ForensatorAAP
 
 on:
   push:
-    branches: [main, develop]
+    branches: [master, main, develop]
   pull_request:
-    branches: [main, develop]
+    branches: [master, main, develop]
 
 env:
   CARGO_TERM_COLOR: always
-  NODE_VERSION: "18"
+  NODE_VERSION: "22"
   RUST_VERSION: "stable"
 
 jobs:
-  # ===========================================================================
-  # LINT FRONTEND
-  # ===========================================================================
-  lint-frontend:
-    name: Lint Frontend
+  frontend:
+    name: Frontend (lint, tests, build)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: "npm"
-      - name: Instalar dependencias
+          cache: npm
+      - name: Install dependencies
         run: npm ci
       - name: ESLint
-        run: npm run lint --if-present
+        run: npm run lint
+      - name: Unit tests
+        run: npm test
       - name: TypeScript check
         run: npx tsc --noEmit
+      - name: Production build
+        run: npm run build
 
-  # ===========================================================================
-  # LINT BACKEND
-  # ===========================================================================
-  lint-backend:
-    name: Lint Backend
+  core:
+    name: Core integrity crate
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy, rustfmt
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "core -> target"
+      - name: Format check
+        run: cargo fmt --manifest-path core/Cargo.toml -- --check
+      - name: Clippy
+        run: cargo clippy --manifest-path core/Cargo.toml --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --manifest-path core/Cargo.toml
+
+  backend:
+    name: Tauri backend (fmt, clippy, tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: "src-tauri -> target"
-      - name: cargo fmt
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            pkg-config \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libssl-dev \
+            patchelf
+      - name: Prepare frontend dist placeholder
+        run: |
+          mkdir -p dist
+          printf '<!doctype html><html><body>ci placeholder</body></html>' > dist/index.html
+      - name: Format check
         run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
-      - name: cargo clippy
-        run: cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
+      - name: Clippy
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+      - name: Tests (migrations, custody chain, raw acquisition)
+        run: cargo test --manifest-path src-tauri/Cargo.toml --all-targets
 
-  # ===========================================================================
-  # TEST FRONTEND
-  # ===========================================================================
-  test-frontend:
-    name: Test Frontend
+  forensic-tool-validation:
+    name: External tool availability
     runs-on: ubuntu-latest
-    needs: lint-frontend
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install forensic tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y sleuthkit dc3dd ewf-tools afflib-tools testdisk tshark binwalk adb hivex python3-pip
+          python3 -m pip install --break-system-packages volatility3 python-evtx
+      - name: Verify tools respond
+        run: |
+          set -euo pipefail
+          mmls -V
+          dc3dd --version
+          ewfacquire -V
+          ewfverify -V
+          aff4imager -h
+          photorec /version
+          tshark --version
+          binwalk --help
+          adb version
+          vol --help
+          hivexregedit --help
+      - name: Adapter smoke tests
+        run: |
+          set -euo pipefail
+          dd if=/dev/zero of=fixture.img bs=1M count=4 status=none
+          ewfacquire -u -f encase6 -c none -b 64 -S 1MiB -t fixture_e01 -C CI -D fixture -e ci fixture.img
+          ewfverify -d sha256 fixture_e01.E01
+          rm -f fixture.img fixture_e01.E01 fixture_e01.L01 fixture_e01.txt
+
+  dependency-audit:
+    name: Dependency audit (production dependencies)
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: "npm"
-      - name: Instalar dependencias
+          cache: npm
+      - name: Install npm dependencies
         run: npm ci
-      - name: Ejecutar tests
-        run: npm test --if-present
-
-  # ===========================================================================
-  # TEST BACKEND
-  # ===========================================================================
-  test-backend:
-    name: Test Backend
-    runs-on: ubuntu-latest
-    needs: lint-backend
-    steps:
-      - uses: actions/checkout@v4
+      - name: npm production audit
+        run: npm audit --omit=dev --audit-level=high
       - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: "src-tauri -> target"
-      - name: Ejecutar tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml --verbose
-
-  # ===========================================================================
-  # VERIFICACION DE HERRAMIENTAS FORENSES
-  # ===========================================================================
-  forensic-tools-check:
-    name: Verificacion de Herramientas Forenses
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.10"
-      - name: Instalar herramientas forenses
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            sleuthkit \
-            dc3dd \
-            afflib-tools \
-            testdisk \
-            tshark \
-            binwalk \
-            adb \
-            hivex
-      - name: Instalar herramientas Python forenses
-        run: |
-          pip3 install volatility3 python-evtx
-      - name: Verificar herramientas instaladas
-        run: |
-          mmls -V || true
-          dc3dd --version || true
-          affcat -V || true
-          photorec -v || true
-          tshark --version || true
-          binwalk --version || true
-          adb version || true
-          vol --version || true
-          hivexregedit --help || true
-
-  # ===========================================================================
-  # TEST DE INTEGRACION FORENSE
-  # ===========================================================================
-  forensic-integration-test:
-    name: Test de Integracion Forense
-    runs-on: ubuntu-latest
-    needs: [test-backend]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.10"
-      - name: Instalar herramientas forenses
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            sleuthkit \
-            dc3dd \
-            afflib-tools \
-            e2fsprogs
-      - name: Crear imagen de prueba
-        run: |
-          dd if=/dev/zero of=test.img bs=1M count=10
-          mkfs.ext4 -F test.img
-      - name: Test SleuthKit integration
-        run: |
-          mmls test.img || true
-          fsstat test.img || true
-          fls -r test.img || true
-      - name: Test disk imaging con dc3dd
-        run: |
-          dc3dd if=test.img of=test_copy.img hash=sha256 log=hash.log || true
-          if [ -f test_copy.img ]; then
-            sha256sum test.img test_copy.img
-          fi
-      - name: Verificar integridad de hash
-        run: |
-          if [ -f hash.log ]; then
-            cat hash.log
-          fi
-
-  # ===========================================================================
-  # SEGURIDAD
-  # ===========================================================================
-  security:
-    name: Auditoria de Seguridad
-    runs-on: ubuntu-latest
-    needs: [test-frontend, test-backend, forensic-tools-check]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: "src-tauri -> target"
-      - name: Instalar cargo-audit
+      - name: Install cargo-audit
         run: cargo install cargo-audit --locked
       - name: cargo audit
         run: cargo audit --manifest-path src-tauri/Cargo.toml
-      - name: npm audit
-        run: npm audit --audit-level=high
-        continue-on-error: true
 
-  # ===========================================================================
-  # BUILD MULTI-PLATAFORMA
-  # ===========================================================================
   build:
     name: Build (${{ matrix.os-name }})
     runs-on: ${{ matrix.os }}
-    needs: [security]
+    needs: [frontend, core, backend, dependency-audit]
     strategy:
       fail-fast: false
       matrix:
@@ -206,18 +153,15 @@ jobs:
             bundle-targets: "dmg"
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: "npm"
-
+          cache: npm
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: "src-tauri -> target"
-
-      - name: Instalar dependencias (Linux)
+      - name: Install Linux dependencies
         if: matrix.os == 'ubuntu-latest'
         run: |
           sudo apt-get update
@@ -228,31 +172,22 @@ jobs:
             librsvg2-dev \
             libssl-dev \
             patchelf
-
-      - name: Instalar dependencias frontend
+      - name: Install frontend dependencies
         run: npm ci
-
-      - name: Build Tauri
+      - name: Build Tauri bundle
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           args: --bundles ${{ matrix.bundle-targets }}
-
-      - name: Generar checksums SHA-256
+      - name: Generate SHA-256 checksums
         shell: bash
         run: |
           mkdir -p checksums
-          if [ "${{ matrix.os-name }}" = "windows" ]; then
-            find src-tauri/target/release/bundle -type f \( -name "*.msi" -o -name "*.exe" -o -name "*.nsis" \) -exec sha256sum {} \; > checksums/checksums-${{ matrix.os-name }}.txt
-          elif [ "${{ matrix.os-name }}" = "macos" ]; then
-            find src-tauri/target/release/bundle -type f \( -name "*.dmg" -o -name "*.app" \) -exec shasum -a 256 {} \; > checksums/checksums-${{ matrix.os-name }}.txt
-          else
-            find src-tauri/target/release/bundle -type f \( -name "*.AppImage" -o -name "*.deb" \) -exec sha256sum {} \; > checksums/checksums-${{ matrix.os-name }}.txt
-          fi
-
-      - name: Subir artifacts
-        uses: actions/upload-artifact@v4
+          find src-tauri/target/release/bundle -type f \
+            \( -name "*.msi" -o -name "*.exe" -o -name "*.AppImage" -o -name "*.deb" -o -name "*.dmg" -o -name "*.app.tar.gz" \) \
+            -exec sha256sum {} \; > checksums/checksums-${{ matrix.os-name }}.txt
+      - uses: actions/upload-artifact@v4
         with:
           name: forensator-aap-${{ matrix.os-name }}
           path: |
@@ -261,7 +196,6 @@ jobs:
             src-tauri/target/release/bundle/**/*.AppImage
             src-tauri/target/release/bundle/**/*.deb
             src-tauri/target/release/bundle/**/*.dmg
-            src-tauri/target/release/bundle/**/*.app.tar.gz
             checksums/
           retention-days: 30
-          if-no-files-found: warn
+          if-no-files-found: error
