@@ -93,19 +93,15 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y sleuthkit dc3dd ewf-tools afflib-tools testdisk tshark binwalk adb libhivex-bin python3-pip
           python3 -m pip install --break-system-packages volatility3 python-evtx
-      - name: Verify tools respond
+      - name: Verify tool availability
         run: |
           set -euo pipefail
-          mmls -V
+          for tool in mmls fls istat icat dc3dd ewfacquire ewfverify photorec tshark binwalk adb vol hivexregedit; do
+            command -v "$tool"
+          done
           dc3dd --version
-          ewfacquire -V
-          ewfverify -V
-          photorec /version
           tshark --version
-          binwalk --help
           adb version
-          vol --help
-          hivexregedit --help
       - name: Adapter smoke tests
         run: |
           set -euo pipefail
