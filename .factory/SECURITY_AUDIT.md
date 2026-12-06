@@ -6,7 +6,7 @@
 - **Summary Counts:**
   - `CRITICAL`: 0 open (7 fixed)
   - `HIGH`: 0 open (5 fixed)
-  - `MEDIUM`: 4 open (dev tooling / residual / bundled SQLite)
+  - `MEDIUM`: 5 open (dev tooling / residual / bundled SQLite / read scope)
   - `LOW`: 2 open
 
 > **EXIT GATE RULE:** El proyecto NO puede darse por finalizado mientras exista
@@ -159,6 +159,17 @@
 - **Required Remediation:** actualizar cuando SQLx permita `libsqlite3-sys >= 0.39`.
 - **Verification Proof:** `cargo audit` sale con código 0 con una única exclusión
   documentada; no hay CRITICAL/HIGH.
+
+### [VULN-013] Alcance de lectura dependiente de permisos del SO
+- **Severity:** `MEDIUM`
+- **Category:** Excessive data exposure
+- **Location:** `security::path_policy` (read roots vacías por defecto)
+- **Status:** `OPEN` (documentado)
+- **Exploit Scenario:** un usuario con `ANALYZE_EVIDENCE` y pertenencia a un caso
+  puede indicar una ruta legible por el usuario del SO fuera del caso.
+- **Required Remediation:** exigir `FORENSATOR_READ_ROOTS` o un selector de
+  evidencia registrada para todas las rutas de análisis.
+- **Verification Proof:** pendiente; las escrituras ya están restringidas.
 
 ### [VULN-011] Recuperación de jobs tras reinicio
 - **Severity:** `LOW`

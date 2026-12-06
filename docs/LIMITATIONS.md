@@ -38,6 +38,8 @@
 - Soporte probado solo en Linux (entorno de desarrollo indicado).
 - Sin pruebas E2E de interfaz.
 - Algunas acciones USB se muestran como no implementadas en lugar de simularse.
+- Las lecturas de análisis están limitadas por los permisos del SO; configure
+  `FORENSATOR_READ_ROOTS` para restringirlas a directorios autorizados.
 - El dashboard no agrega evidencia por tipo; muestra un estado vacío honesto.
 
 ## Operación
