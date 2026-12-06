@@ -44,7 +44,9 @@ pub async fn detect_usb_devices() -> Result<Vec<USBDevice>> {
     } else if cfg!(target_os = "macos") {
         detect_usb_macos().await
     } else {
-        Err(ForensatorError::ExternalTool("Sistema operativo no soportado para deteccion USB".to_string()))
+        Err(ForensatorError::ExternalTool(
+            "Sistema operativo no soportado para deteccion USB".to_string(),
+        ))
     }
 }
 
@@ -52,7 +54,13 @@ async fn detect_usb_windows() -> Result<Vec<USBDevice>> {
     let mut devices = Vec::new();
 
     let hub_output = Command::new("wmic")
-        .args(["path", "Win32_USBHub", "get", "DeviceID,Name,Status", "/format:csv"])
+        .args([
+            "path",
+            "Win32_USBHub",
+            "get",
+            "DeviceID,Name,Status",
+            "/format:csv",
+        ])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .output()
@@ -64,7 +72,15 @@ async fn detect_usb_windows() -> Result<Vec<USBDevice>> {
     }
 
     let disk_output = Command::new("wmic")
-        .args(["path", "Win32_DiskDrive", "where", "InterfaceType='USB'", "get", "Model,SerialNumber,Size,DeviceID", "/format:csv"])
+        .args([
+            "path",
+            "Win32_DiskDrive",
+            "where",
+            "InterfaceType='USB'",
+            "get",
+            "Model,SerialNumber,Size,DeviceID",
+            "/format:csv",
+        ])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .output()
@@ -250,7 +266,13 @@ async fn detect_usb_linux() -> Result<Vec<USBDevice>> {
     }
 
     let lsblk_output = Command::new("lsblk")
-        .args(["-o", "NAME,SIZE,TYPE,MOUNTPOINT,MODEL,SERIAL", "-n", "-b", "-p"])
+        .args([
+            "-o",
+            "NAME,SIZE,TYPE,MOUNTPOINT,MODEL,SERIAL",
+            "-n",
+            "-b",
+            "-p",
+        ])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .output()
@@ -267,8 +289,9 @@ async fn detect_usb_linux() -> Result<Vec<USBDevice>> {
 fn parse_lsusb(output: &str) -> Vec<USBDevice> {
     let mut devices = Vec::new();
     let re = regex::Regex::new(
-        r"Bus\s+(\d+)\s+Device\s+(\d+):\s+ID\s+([0-9a-fA-F]{4}):([0-9a-fA-F]{4})\s+(.*)"
-    ).ok();
+        r"Bus\s+(\d+)\s+Device\s+(\d+):\s+ID\s+([0-9a-fA-F]{4}):([0-9a-fA-F]{4})\s+(.*)",
+    )
+    .ok();
 
     if let Some(re) = re {
         for line in output.lines() {
@@ -320,7 +343,13 @@ fn parse_lsblk_usb(output: &str) -> Vec<USBDevice> {
         let model = fields.get(4).copied().unwrap_or("");
         let serial = fields.get(5).copied().unwrap_or("");
         let size: Option<u64> = size_str.parse().ok();
-        let mount = fields.get(3).and_then(|m| if m.is_empty() { None } else { Some(m.to_string()) });
+        let mount = fields.get(3).and_then(|m| {
+            if m.is_empty() {
+                None
+            } else {
+                Some(m.to_string())
+            }
+        });
 
         devices.push(USBDevice {
             id: name.to_string(),
@@ -395,22 +424,26 @@ fn parse_system_profiler_usb(output: &str) -> Vec<USBDevice> {
 }
 
 fn parse_usb_tree(item: &serde_json::Value, devices: &mut Vec<USBDevice>) {
-    let name = item.get("_name")
+    let name = item
+        .get("_name")
         .and_then(|v| v.as_str())
         .unwrap_or("Unknown")
         .to_string();
 
-    let vendor_id = item.get("vendor_id")
+    let vendor_id = item
+        .get("vendor_id")
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_string();
 
-    let product_id = item.get("product_id")
+    let product_id = item
+        .get("product_id")
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_string();
 
-    let serial = item.get("serial_num")
+    let serial = item
+        .get("serial_num")
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_string();
