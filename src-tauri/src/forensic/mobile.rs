@@ -73,7 +73,9 @@ pub async fn detect_ios_devices() -> Result<Vec<MobileDevice>> {
     for line in stdout.lines() {
         let udid = line.trim().to_string();
         if !udid.is_empty() {
-            let name = get_ios_device_name(&udid).await.unwrap_or_else(|_| "iOS Device".to_string());
+            let name = get_ios_device_name(&udid)
+                .await
+                .unwrap_or_else(|_| "iOS Device".to_string());
 
             devices.push(MobileDevice {
                 id: udid.clone(),
@@ -185,7 +187,9 @@ async fn extract_android_contacts(device_id: &str, output_dir: &str) -> Result<(
         .stderr(Stdio::piped())
         .output()
         .await
-        .map_err(|e| ForensatorError::ExternalTool(format!("adb contacts extraction failed: {}", e)))?;
+        .map_err(|e| {
+            ForensatorError::ExternalTool(format!("adb contacts extraction failed: {}", e))
+        })?;
 
     let contacts_path = format!("{}/contacts_dump.txt", output_dir);
     tokio::fs::write(&contacts_path, &output.stdout).await?;
@@ -206,7 +210,9 @@ async fn extract_android_calls(device_id: &str, output_dir: &str) -> Result<()> 
         .stderr(Stdio::piped())
         .output()
         .await
-        .map_err(|e| ForensatorError::ExternalTool(format!("adb calls extraction failed: {}", e)))?;
+        .map_err(|e| {
+            ForensatorError::ExternalTool(format!("adb calls extraction failed: {}", e))
+        })?;
 
     let calls_path = format!("{}/calls_dump.txt", output_dir);
     tokio::fs::write(&calls_path, &output.stdout).await?;
@@ -228,11 +234,16 @@ async fn extract_android_photos(device_id: &str, output_dir: &str) -> Result<()>
         .stderr(Stdio::piped())
         .output()
         .await
-        .map_err(|e| ForensatorError::ExternalTool(format!("adb photos extraction failed: {}", e)))?;
+        .map_err(|e| {
+            ForensatorError::ExternalTool(format!("adb photos extraction failed: {}", e))
+        })?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(ForensatorError::ExternalTool(format!("adb pull error: {}", stderr)));
+        return Err(ForensatorError::ExternalTool(format!(
+            "adb pull error: {}",
+            stderr
+        )));
     }
 
     Ok(())
@@ -258,10 +269,7 @@ async fn extract_android_apps(device_id: &str, output_dir: &str) -> Result<()> {
     Ok(())
 }
 
-pub async fn extract_ios_data(
-    udid: &str,
-    output_dir: &str,
-) -> Result<ExtractionResult> {
+pub async fn extract_ios_data(udid: &str, output_dir: &str) -> Result<ExtractionResult> {
     let backup_dir = format!("{}/ios_backup", output_dir);
     tokio::fs::create_dir_all(&backup_dir).await?;
 
