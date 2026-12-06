@@ -87,10 +87,7 @@ pub struct AntiForensicReport {
     pub total_findings: usize,
 }
 
-pub async fn detect_timestomping(
-    image: &str,
-    offset: u64,
-) -> Result<Vec<TimestompEvidence>> {
+pub async fn detect_timestomping(image: &str, offset: u64) -> Result<Vec<TimestompEvidence>> {
     let offset_str = offset.to_string();
 
     let output = Command::new("istat")
@@ -155,7 +152,11 @@ pub async fn detect_timestomping(
     Ok(findings)
 }
 
-fn parse_istat_timestomping(file_path: &str, inode: u64, output: &str) -> Option<TimestompEvidence> {
+fn parse_istat_timestomping(
+    file_path: &str,
+    inode: u64,
+    output: &str,
+) -> Option<TimestompEvidence> {
     let mut si_mtime = String::new();
     let mut fn_mtime = String::new();
     let mut si_atime = String::new();
@@ -306,7 +307,8 @@ pub async fn detect_alternate_data_streams(
     for line in stdout.lines() {
         if line.contains(':') && (line.contains("$DATA") || line.contains(":$")) {
             let parts: Vec<&str> = line.splitn(2, '\t').collect();
-            let inode_str = parts.first()
+            let inode_str = parts
+                .first()
                 .unwrap_or(&"")
                 .trim()
                 .trim_start_matches('*')
@@ -331,10 +333,7 @@ pub async fn detect_alternate_data_streams(
     Ok(findings)
 }
 
-pub async fn analyze_file_slack(
-    image: &str,
-    offset: u64,
-) -> Result<Vec<AntiForensicFinding>> {
+pub async fn analyze_file_slack(image: &str, offset: u64) -> Result<Vec<AntiForensicFinding>> {
     let offset_str = offset.to_string();
 
     let output = Command::new("blkls")
@@ -368,11 +367,14 @@ pub async fn analyze_file_slack(
             }
 
             let printable_strings = extract_printable_strings(data, 8);
-            let suspicious_strings: Vec<&String> = printable_strings.iter()
+            let suspicious_strings: Vec<&String> = printable_strings
+                .iter()
                 .filter(|s| {
                     let lower = s.to_lowercase();
-                    lower.contains("password") || lower.contains("secret")
-                        || lower.contains("key") || lower.contains("http")
+                    lower.contains("password")
+                        || lower.contains("secret")
+                        || lower.contains("key")
+                        || lower.contains("http")
                 })
                 .collect();
 
@@ -384,7 +386,12 @@ pub async fn analyze_file_slack(
                         "Suspicious strings in slack space: {} found",
                         suspicious_strings.len()
                     ),
-                    evidence: suspicious_strings.iter().take(10).map(|s| s.as_str()).collect::<Vec<_>>().join(", "),
+                    evidence: suspicious_strings
+                        .iter()
+                        .take(10)
+                        .map(|s| s.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", "),
                     file_path: None,
                     inode: None,
                 });
@@ -466,9 +473,7 @@ pub async fn detect_steganography(file_path: &str) -> Result<EntropyResult> {
         offset += chunk.len() as u64;
     }
 
-    let high_entropy_blocks = block_entropies.iter()
-        .filter(|b| b.entropy > 7.9)
-        .count();
+    let high_entropy_blocks = block_entropies.iter().filter(|b| b.entropy > 7.9).count();
 
     let total_blocks = block_entropies.len();
     let high_ratio = if total_blocks > 0 {
@@ -499,10 +504,7 @@ pub async fn detect_steganography(file_path: &str) -> Result<EntropyResult> {
     })
 }
 
-pub async fn detect_data_wiping(
-    image: &str,
-    offset: u64,
-) -> Result<Vec<AntiForensicFinding>> {
+pub async fn detect_data_wiping(image: &str, offset: u64) -> Result<Vec<AntiForensicFinding>> {
     let mut findings = Vec::new();
 
     let unallocated = analyze_unallocated_space(image, offset).await?;
@@ -523,9 +525,7 @@ pub async fn detect_data_wiping(
     Ok(findings)
 }
 
-pub async fn detect_log_clearing(
-    log_dir: &str,
-) -> Result<Vec<AntiForensicFinding>> {
+pub async fn detect_log_clearing(log_dir: &str) -> Result<Vec<AntiForensicFinding>> {
     let mut findings = Vec::new();
 
     let dir_path = std::path::Path::new(log_dir);
@@ -559,7 +559,11 @@ pub async fn detect_log_clearing(
                 findings.push(AntiForensicFinding {
                     technique: AntiForensicTechnique::LogClearing,
                     severity: "medium".to_string(),
-                    description: format!("EVTX file unusually small ({} bytes): {}", size, path.display()),
+                    description: format!(
+                        "EVTX file unusually small ({} bytes): {}",
+                        size,
+                        path.display()
+                    ),
                     evidence: format!("Size: {} bytes (expected >= 69632)", size),
                     file_path: Some(path.to_string_lossy().to_string()),
                     inode: None,
@@ -571,14 +575,15 @@ pub async fn detect_log_clearing(
     Ok(findings)
 }
 
-pub async fn full_anti_forensic_analysis(
-    image: &str,
-    offset: u64,
-) -> Result<AntiForensicReport> {
+pub async fn full_anti_forensic_analysis(image: &str, offset: u64) -> Result<AntiForensicReport> {
     let timestomping = detect_timestomping(image, offset).await.unwrap_or_default();
-    let ads_findings = detect_alternate_data_streams(image, offset).await.unwrap_or_default();
+    let ads_findings = detect_alternate_data_streams(image, offset)
+        .await
+        .unwrap_or_default();
     let file_slack = analyze_file_slack(image, offset).await.unwrap_or_default();
-    let unallocated_analysis = analyze_unallocated_space(image, offset).await.unwrap_or_default();
+    let unallocated_analysis = analyze_unallocated_space(image, offset)
+        .await
+        .unwrap_or_default();
     let data_wiping = detect_data_wiping(image, offset).await.unwrap_or_default();
 
     let total_findings = timestomping.len()
@@ -627,7 +632,7 @@ fn extract_printable_strings(data: &[u8], min_length: usize) -> Vec<String> {
     let mut current = String::new();
 
     for &byte in data {
-        if byte >= 0x20 && byte <= 0x7E {
+        if (0x20..=0x7E).contains(&byte) {
             current.push(byte as char);
         } else {
             if current.len() >= min_length {
