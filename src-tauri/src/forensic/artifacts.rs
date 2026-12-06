@@ -68,9 +68,24 @@ pub async fn analyze_linux_artifacts(root_path: &str) -> Result<LogAnalysisResul
         name: "System Logs".to_string(),
         os_type: "linux".to_string(),
         artifacts: vec![
-            scan_log_file(&format!("{}/var/log/syslog", root_path), "syslog", "System log").await?,
-            scan_log_file(&format!("{}/var/log/auth.log", root_path), "auth.log", "Authentication log").await?,
-            scan_log_file(&format!("{}/var/log/kern.log", root_path), "kern.log", "Kernel log").await?,
+            scan_log_file(
+                &format!("{}/var/log/syslog", root_path),
+                "syslog",
+                "System log",
+            )
+            .await?,
+            scan_log_file(
+                &format!("{}/var/log/auth.log", root_path),
+                "auth.log",
+                "Authentication log",
+            )
+            .await?,
+            scan_log_file(
+                &format!("{}/var/log/kern.log", root_path),
+                "kern.log",
+                "Kernel log",
+            )
+            .await?,
         ],
     };
     categories.push(var_logs);
@@ -79,7 +94,12 @@ pub async fn analyze_linux_artifacts(root_path: &str) -> Result<LogAnalysisResul
         name: "User Activity".to_string(),
         os_type: "linux".to_string(),
         artifacts: vec![
-            scan_log_file(&format!("{}/root/.bash_history", root_path), "bash_history_root", "Root bash history").await?,
+            scan_log_file(
+                &format!("{}/root/.bash_history", root_path),
+                "bash_history_root",
+                "Root bash history",
+            )
+            .await?,
         ],
     };
     categories.push(bash_history);
@@ -104,12 +124,14 @@ pub async fn analyze_macos_artifacts(root_path: &str) -> Result<LogAnalysisResul
                 &format!("{}/var/log/system.log", root_path),
                 "system_log",
                 "macOS System Log",
-            ).await?,
+            )
+            .await?,
             scan_log_file(
                 &format!("{}/var/log/install.log", root_path),
                 "install_log",
                 "macOS Installation Log",
-            ).await?,
+            )
+            .await?,
         ],
     };
     categories.push(unified_logs);
@@ -123,17 +145,20 @@ pub async fn analyze_macos_artifacts(root_path: &str) -> Result<LogAnalysisResul
                 &format!("{}/.bash_history", user_home),
                 "bash_history",
                 "Bash command history",
-            ).await?,
+            )
+            .await?,
             scan_log_file(
                 &format!("{}/.zsh_history", user_home),
                 "zsh_history",
                 "Zsh command history",
-            ).await?,
+            )
+            .await?,
             scan_log_file(
                 &format!("{}/.sh_history", user_home),
                 "sh_history",
                 "Sh command history",
-            ).await?,
+            )
+            .await?,
         ],
     };
     categories.push(user_activity);
@@ -143,25 +168,35 @@ pub async fn analyze_macos_artifacts(root_path: &str) -> Result<LogAnalysisResul
         os_type: "macos".to_string(),
         artifacts: vec![
             scan_log_file(
-                &format!("{}/Library/Preferences/com.apple.loginwindow.plist", user_home),
+                &format!(
+                    "{}/Library/Preferences/com.apple.loginwindow.plist",
+                    user_home
+                ),
                 "loginwindow",
                 "Login window preferences and login history",
-            ).await?,
+            )
+            .await?,
             scan_log_file(
                 &format!("{}/Library/Safari/History.plist", user_home),
                 "safari_history",
                 "Safari browser history",
-            ).await?,
+            )
+            .await?,
             scan_log_file(
-                &format!("{}/Library/Preferences/com.apple.recentitems.plist", user_home),
+                &format!(
+                    "{}/Library/Preferences/com.apple.recentitems.plist",
+                    user_home
+                ),
                 "recent_items",
                 "Recently accessed applications and documents",
-            ).await?,
+            )
+            .await?,
             scan_log_file(
                 &format!("{}/Library/Preferences/com.apple.finder.plist", user_home),
                 "finder_prefs",
                 "Finder preferences and recent locations",
-            ).await?,
+            )
+            .await?,
         ],
     };
     categories.push(plist_files);
@@ -196,9 +231,13 @@ async fn analyze_event_logs(system_root: &str) -> Result<ArtifactCategory> {
         let mut entries = tokio::fs::read_dir(&evtx_path).await?;
         while let Some(entry) = entries.next_entry().await? {
             let path = entry.path();
-            if path.extension().map_or(false, |ext| ext == "evtx") {
+            if path.extension().is_some_and(|ext| ext == "evtx") {
                 artifacts.push(Artifact {
-                    name: path.file_stem().unwrap_or_default().to_string_lossy().to_string(),
+                    name: path
+                        .file_stem()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .to_string(),
                     path: path.to_string_lossy().to_string(),
                     description: "Windows Event Log".to_string(),
                     data: None,
@@ -259,9 +298,13 @@ async fn analyze_prefetch(system_root: &str) -> Result<ArtifactCategory> {
         let mut entries = tokio::fs::read_dir(&prefetch_path).await?;
         while let Some(entry) = entries.next_entry().await? {
             let path = entry.path();
-            if path.extension().map_or(false, |ext| ext == "pf") {
+            if path.extension().is_some_and(|ext| ext == "pf") {
                 artifacts.push(Artifact {
-                    name: path.file_stem().unwrap_or_default().to_string_lossy().to_string(),
+                    name: path
+                        .file_stem()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .to_string(),
                     path: path.to_string_lossy().to_string(),
                     description: "Prefetch file".to_string(),
                     data: None,
@@ -305,10 +348,7 @@ async fn analyze_amcache(system_root: &str) -> Result<ArtifactCategory> {
 
 async fn scan_log_file(path: &str, name: &str, description: &str) -> Result<Artifact> {
     let data = if Path::new(path).exists() {
-        match tokio::fs::read_to_string(path).await {
-            Ok(content) => Some(content),
-            Err(_) => None,
-        }
+        tokio::fs::read_to_string(path).await.ok()
     } else {
         None
     };
@@ -375,13 +415,17 @@ async fn get_file_modification_time(path: &str) -> String {
 
 fn extract_timestamp(line: &str) -> Option<String> {
     if line.len() >= 20 && line.as_bytes().get(10) == Some(&b'T') {
-        if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(line.split_whitespace().next().unwrap_or(line)) {
+        if let Ok(dt) =
+            chrono::DateTime::parse_from_rfc3339(line.split_whitespace().next().unwrap_or(line))
+        {
             return Some(dt.to_rfc3339());
         }
     }
 
-    if line.len() >= 19 && line.as_bytes().get(10) == Some(&b' ')
-        && line.as_bytes().get(4) == Some(&b'-') && line.as_bytes().get(7) == Some(&b'-')
+    if line.len() >= 19
+        && line.as_bytes().get(10) == Some(&b' ')
+        && line.as_bytes().get(4) == Some(&b'-')
+        && line.as_bytes().get(7) == Some(&b'-')
     {
         let ts_str = &line[..19];
         if let Ok(dt) = NaiveDateTime::parse_from_str(ts_str, "%Y-%m-%d %H:%M:%S") {
