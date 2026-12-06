@@ -13,7 +13,11 @@ export function useCopyToClipboard(resetDelay = 1500) {
   }, []);
 
   const copy = useCallback(
-    async (value: string, label: string) => {
+    async (value: string | null | undefined, label: string) => {
+      if (value === null || value === undefined || value === "") {
+        addToast("warning", `No hay valor de  registrado`);
+        return;
+      }
       try {
         await navigator.clipboard.writeText(value);
         addToast("success", `Hash ${label} copiado al portapapeles`);
