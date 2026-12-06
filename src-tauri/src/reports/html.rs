@@ -18,7 +18,12 @@ pub async fn generate_html_report(
     let template = match report_type {
         "technical" => templates::technical_report_template(),
         "executive" => templates::executive_report_template(),
-        _ => return Err(ForensatorError::Report(format!("Unknown report type: {}", report_type))),
+        _ => {
+            return Err(ForensatorError::Report(format!(
+                "Unknown report type: {}",
+                report_type
+            )))
+        }
     };
 
     hbs.register_template_string("report", &template)
