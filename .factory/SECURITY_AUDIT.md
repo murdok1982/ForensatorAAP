@@ -74,7 +74,7 @@
 - **Status:** `VERIFIED FIXED`
 - **Exploit Scenario:** login con `admin` y contraseña conocida.
 - **Required Remediation:** desactivar la cuenta sembrada; bootstrap de administrador.
-- **Verification Proof:** `migrations_enable_foreign_keys_and_disable_default_admin`; UI de bootstrap.
+- **Verification Proof:** `migrations_enable_foreign_keys_and_disable_default_admin` (incluye `assert_ne` del hash público); migración 004; UI de bootstrap.
 
 ### [VULN-003] Intentos fallidos no esperados (race de lockout)
 - **Severity:** `HIGH`
