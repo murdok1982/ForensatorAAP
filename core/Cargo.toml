@@ -1,0 +1,18 @@
+[package]
+name = "forensator-core"
+version = "0.2.0"
+edition = "2021"
+description = "ForensatorAAP integrity and chain-of-custody core (no GUI dependencies)"
+license = "Apache-2.0"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+md-5 = "0.10"
+hex = "0.4"
+thiserror = "2"
+uuid = { version = "1", features = ["v4"] }
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+rand = "0.8"
+wait-timeout = "0.2"
