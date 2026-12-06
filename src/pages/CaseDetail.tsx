@@ -1,13 +1,14 @@
 import { useParams, Link } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { Case, Evidence, CustodyRecord } from "@/lib/types";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useCaseStore } from "@/stores/caseStore";
 import { cn, getStatusColor, getPriorityColor, formatDate, formatBytes } from "@/lib/utils";
 import { Skeleton, SkeletonTableRows } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useCopyToClipboard } from "@/hooks/useCopyToClipboard";
+import { useToast } from "@/components/ui/Toast";
 import {
   ArrowLeft,
   HardDrive,
@@ -35,6 +36,27 @@ const typeIcons: Record<string, typeof HardDrive> = {
 export default function CaseDetail() {
   const { id } = useParams<{ id: string }>();
   const setActiveCase = useCaseStore((s) => s.setActiveCase);
+  const queryClient = useQueryClient();
+  const { addToast } = useToast();
+  const [showEvidenceForm, setShowEvidenceForm] = useState(false);
+  const [sourcePath, setSourcePath] = useState("");
+  const [sourceType, setSourceType] = useState("disk");
+  const [itemNumber, setItemNumber] = useState("");
+  const [description, setDescription] = useState("");
+
+  const addEvidence = useMutation({
+    mutationFn: () =>
+      api.evidence.add(id!, sourcePath.trim(), sourceType, description.trim(), itemNumber.trim() || undefined),
+    onSuccess: async (evidence) => {
+      addToast("success", `Evidencia ${evidence.item_number} registrada con SHA-256.`);
+      setShowEvidenceForm(false);
+      setSourcePath("");
+      setItemNumber("");
+      setDescription("");
+      await queryClient.invalidateQueries({ queryKey: ["evidences", id] });
+    },
+    onError: (error) => addToast("error", String(error)),
+  });
 
   const { data: caseData, isLoading: caseLoading } = useQuery<Case>({
     queryKey: ["case", id],
@@ -126,11 +148,60 @@ export default function CaseDetail() {
       <div>
         <div className="flex items-center justify-between mb-3">
           <h2 className="text-small-heading font-semibold">Evidencias</h2>
-          <button className="btn-secondary flex items-center gap-2 text-caption">
+          <button
+            className="btn-secondary flex items-center gap-2 text-caption"
+            onClick={() => setShowEvidenceForm((value) => !value)}
+          >
             <Plus className="w-4 h-4" aria-hidden="true" />
-            Adquirir Evidencia
+            Registrar evidencia
           </button>
         </div>
+        {showEvidenceForm && (
+          <form
+            className="card mb-3 space-y-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              addEvidence.mutate();
+            }}
+          >
+            <h3 className="text-small-heading font-semibold">Registrar evidencia existente</h3>
+            <p className="text-caption text-text-muted">
+              Se calcula SHA-256/SHA-512/MD5 de la ruta indicada. La ruta debe ser absoluta y accesible.
+            </p>
+            <div>
+              <label htmlFor="evidence-path" className="block text-caption font-medium text-text-secondary mb-1">Ruta absoluta de origen</label>
+              <input id="evidence-path" className="input-field w-full font-mono text-caption" value={sourcePath} onChange={(event) => setSourcePath(event.target.value)} required />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="evidence-type" className="block text-caption font-medium text-text-secondary mb-1">Tipo</label>
+                <select id="evidence-type" className="input-field w-full" value={sourceType} onChange={(event) => setSourceType(event.target.value)}>
+                  <option value="disk">Disco / imagen</option>
+                  <option value="mobile">Móvil</option>
+                  <option value="memory">Memoria</option>
+                  <option value="network">Red</option>
+                  <option value="firmware">Firmware</option>
+                  <option value="file">Archivo</option>
+                  <option value="other">Otro</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="evidence-item" className="block text-caption font-medium text-text-secondary mb-1">Número de item (opcional)</label>
+                <input id="evidence-item" className="input-field w-full" value={itemNumber} onChange={(event) => setItemNumber(event.target.value)} placeholder="auto" />
+              </div>
+            </div>
+            <div>
+              <label htmlFor="evidence-description" className="block text-caption font-medium text-text-secondary mb-1">Descripción</label>
+              <input id="evidence-description" className="input-field w-full" value={description} onChange={(event) => setDescription(event.target.value)} />
+            </div>
+            <div className="flex gap-2">
+              <button type="submit" className="btn-primary" disabled={addEvidence.isPending || sourcePath.trim() === ""}>
+                {addEvidence.isPending ? "Calculando hashes..." : "Registrar"}
+              </button>
+              <button type="button" className="btn-secondary" onClick={() => setShowEvidenceForm(false)}>Cancelar</button>
+            </div>
+          </form>
+        )}
         {evidencesLoading ? (
           <SkeletonTableRows count={3} />
         ) : !evidences || evidences.length === 0 ? (
@@ -138,7 +209,7 @@ export default function CaseDetail() {
             icon={Shield}
             title="No hay evidencias registradas"
             description="Adquiera una nueva evidencia para comenzar el analisis forense"
-            action={{ label: "Adquirir evidencia", onClick: () => {} }}
+            action={{ label: "Registrar evidencia", onClick: () => setShowEvidenceForm(true) }}
           />
         ) : (
           <div className="space-y-3" role="list" aria-label="Lista de evidencias">
