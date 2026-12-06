@@ -1,13 +1,15 @@
+use forensator_core::rbac::Permission;
 use sqlx::SqlitePool;
-use uuid::Uuid;
 
+use crate::analysis;
 use crate::custody::chain;
 use crate::db::models::AnalysisResult;
 use crate::error::ForensatorError;
-use crate::forensic::{file_carving, browser, encryption, anti_forensics};
+use crate::forensic::{anti_forensics, browser, encryption, file_carving};
 use crate::security;
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn start_extraction_techniques(
     evidence_id: String,
     technique: String,
@@ -17,121 +19,166 @@ pub async fn start_extraction_techniques(
     token: String,
     pool: tauri::State<'_, SqlitePool>,
 ) -> std::result::Result<AnalysisResult, String> {
-    let session = security::validate_session(&*pool, &token).await?;
-    security::validate_evidence_path(&source_path)?;
-
-    let analysis_id = Uuid::new_v4().to_string();
-    let now = chrono::Utc::now().to_rfc3339();
-
-    sqlx::query(
-        "INSERT INTO analyses (id, evidence_id, module, status, started_at) VALUES (?1, ?2, ?3, ?4, ?5)"
+    let (context, evidence) = security::authorize_evidence_permission(
+        &pool,
+        &token,
+        &evidence_id,
+        Permission::AnalyzeEvidence,
     )
-    .bind(&analysis_id)
-    .bind(&evidence_id)
-    .bind(&technique)
-    .bind("running")
-    .bind(&now)
-    .execute(&*pool)
-    .await
-    .map_err(|e| ForensatorError::Database(e).to_string())?;
+    .await?;
 
-    chain::record_custody_action(
-        &*pool, &evidence_id, "analyzed", &session.user_id, None,
-        Some(&format!("Extraction technique '{}' started on {}", technique, source_path)),
+    let resolved_source = security::authorize_read_path(&context, &source_path)?;
+    let source_str = resolved_source.display().to_string();
+
+    let job = analysis::start(&pool, &evidence_id, &technique).await?;
+    chain::record_evidence_event(
+        &pool,
+        &evidence.case_id,
+        &evidence_id,
+        None,
+        &context.user.id,
+        "ANALYSIS_STARTED",
+        Some(&format!("tecnica {technique} sobre {source_str}")),
+        &job.operation_id,
+        None,
     )
     .await
     .map_err(|e| e.to_string())?;
 
-    let result_json = match technique.as_str() {
-        "file_carving" => {
-            let out = output_dir.ok_or_else(|| ForensatorError::Validation("output_dir required for file_carving".to_string()).to_string())?;
-            security::validate_evidence_path(&out)?;
-            let result = file_carving::carve_with_photorec(&source_path, &out).await.map_err(|e| e.to_string())?;
-            serde_json::to_value(&result).map_err(|e| ForensatorError::Serialization(e).to_string())?
+    let output_directory = match output_dir {
+        Some(path) => {
+            let resolved = security::authorize_write_directory(&context, &path)?;
+            tokio::fs::create_dir_all(&resolved).await.map_err(|e| {
+                ForensatorError::Validation(format!("No se pudo crear el directorio: {e}"))
+                    .to_string()
+            })?;
+            Some(resolved.display().to_string())
         }
-        "signature_carving" => {
-            let out = output_dir.ok_or_else(|| ForensatorError::Validation("output_dir required for signature_carving".to_string()).to_string())?;
-            security::validate_evidence_path(&out)?;
-            let sigs = file_carving::default_signatures();
-            let result = file_carving::carve_by_signatures(&source_path, &out, &sigs).await.map_err(|e| e.to_string())?;
-            serde_json::to_value(&result).map_err(|e| ForensatorError::Serialization(e).to_string())?
+        None => None,
+    };
+
+    let execution = async {
+        match technique.as_str() {
+            "file_carving" => {
+                let out = output_directory.as_ref().ok_or_else(|| {
+                    ForensatorError::Validation(
+                        "output_dir es obligatorio para file_carving".to_string(),
+                    )
+                })?;
+                let result = file_carving::carve_with_photorec(&source_str, out).await?;
+                Ok::<serde_json::Value, ForensatorError>(
+                    serde_json::to_value(&result).map_err(ForensatorError::Serialization)?,
+                )
+            }
+            "signature_carving" => {
+                let out = output_directory.as_ref().ok_or_else(|| {
+                    ForensatorError::Validation(
+                        "output_dir es obligatorio para signature_carving".to_string(),
+                    )
+                })?;
+                let signatures = file_carving::default_signatures();
+                let result =
+                    file_carving::carve_by_signatures(&source_str, out, &signatures).await?;
+                Ok(serde_json::to_value(&result).map_err(ForensatorError::Serialization)?)
+            }
+            "browser_chrome" => {
+                let result = browser::analyze_chrome(&source_str).await?;
+                Ok(serde_json::to_value(&result).map_err(ForensatorError::Serialization)?)
+            }
+            "browser_firefox" => {
+                let result = browser::analyze_firefox(&source_str).await?;
+                Ok(serde_json::to_value(&result).map_err(ForensatorError::Serialization)?)
+            }
+            "encryption_detection" => {
+                let result = encryption::detect_encryption(&source_str).await?;
+                Ok(serde_json::to_value(&result).map_err(ForensatorError::Serialization)?)
+            }
+            "veracrypt_detection" => {
+                let result = encryption::detect_veracrypt(&source_str).await?;
+                Ok(serde_json::to_value(&result).map_err(ForensatorError::Serialization)?)
+            }
+            "timestomping_detection" => {
+                let result =
+                    anti_forensics::detect_timestomping(&source_str, offset.unwrap_or(0)).await?;
+                Ok(serde_json::to_value(&result).map_err(ForensatorError::Serialization)?)
+            }
+            "ads_detection" => {
+                let result =
+                    anti_forensics::detect_alternate_data_streams(&source_str, offset.unwrap_or(0))
+                        .await?;
+                Ok(serde_json::to_value(&result).map_err(ForensatorError::Serialization)?)
+            }
+            "file_slack_analysis" => {
+                let result =
+                    anti_forensics::analyze_file_slack(&source_str, offset.unwrap_or(0)).await?;
+                Ok(serde_json::to_value(&result).map_err(ForensatorError::Serialization)?)
+            }
+            "unallocated_analysis" => {
+                let result =
+                    anti_forensics::analyze_unallocated_space(&source_str, offset.unwrap_or(0))
+                        .await?;
+                Ok(serde_json::to_value(&result).map_err(ForensatorError::Serialization)?)
+            }
+            "steganography_detection" => {
+                let result = anti_forensics::detect_steganography(&source_str).await?;
+                Ok(serde_json::to_value(&result).map_err(ForensatorError::Serialization)?)
+            }
+            "data_wiping_detection" => {
+                let result =
+                    anti_forensics::detect_data_wiping(&source_str, offset.unwrap_or(0)).await?;
+                Ok(serde_json::to_value(&result).map_err(ForensatorError::Serialization)?)
+            }
+            other => Err(ForensatorError::Validation(format!(
+                "Tecnica no soportada: {other}"
+            ))),
         }
-        "browser_chrome" => {
-            let result = browser::analyze_chrome(&source_path).await.map_err(|e| e.to_string())?;
-            serde_json::to_value(&result).map_err(|e| ForensatorError::Serialization(e).to_string())?
-        }
-        "browser_firefox" => {
-            let result = browser::analyze_firefox(&source_path).await.map_err(|e| e.to_string())?;
-            serde_json::to_value(&result).map_err(|e| ForensatorError::Serialization(e).to_string())?
-        }
-        "encryption_detection" => {
-            let result = encryption::detect_encryption(&source_path).await.map_err(|e| e.to_string())?;
-            serde_json::to_value(&result).map_err(|e| ForensatorError::Serialization(e).to_string())?
-        }
-        "veracrypt_detection" => {
-            let result = encryption::detect_veracrypt(&source_path).await.map_err(|e| e.to_string())?;
-            serde_json::to_value(&result).map_err(|e| ForensatorError::Serialization(e).to_string())?
-        }
-        "timestomping_detection" => {
-            let off = offset.unwrap_or(0);
-            let result = anti_forensics::detect_timestomping(&source_path, off).await.map_err(|e| e.to_string())?;
-            serde_json::to_value(&result).map_err(|e| ForensatorError::Serialization(e).to_string())?
-        }
-        "ads_detection" => {
-            let off = offset.unwrap_or(0);
-            let result = anti_forensics::detect_alternate_data_streams(&source_path, off).await.map_err(|e| e.to_string())?;
-            serde_json::to_value(&result).map_err(|e| ForensatorError::Serialization(e).to_string())?
-        }
-        "file_slack_analysis" => {
-            let off = offset.unwrap_or(0);
-            let result = anti_forensics::analyze_file_slack(&source_path, off).await.map_err(|e| e.to_string())?;
-            serde_json::to_value(&result).map_err(|e| ForensatorError::Serialization(e).to_string())?
-        }
-        "unallocated_analysis" => {
-            let off = offset.unwrap_or(0);
-            let result = anti_forensics::analyze_unallocated_space(&source_path, off).await.map_err(|e| e.to_string())?;
-            serde_json::to_value(&result).map_err(|e| ForensatorError::Serialization(e).to_string())?
-        }
-        "steganography_detection" => {
-            let result = anti_forensics::detect_steganography(&source_path).await.map_err(|e| e.to_string())?;
-            serde_json::to_value(&result).map_err(|e| ForensatorError::Serialization(e).to_string())?
-        }
-        "data_wiping_detection" => {
-            let off = offset.unwrap_or(0);
-            let result = anti_forensics::detect_data_wiping(&source_path, off).await.map_err(|e| e.to_string())?;
-            serde_json::to_value(&result).map_err(|e| ForensatorError::Serialization(e).to_string())?
-        }
-        _ => {
-            return Err(ForensatorError::Validation(format!("Técnica no soportada: {}", technique)).to_string());
+    }
+    .await;
+
+    let findings = match execution {
+        Ok(findings) => findings,
+        Err(error) => {
+            let message = error.to_string();
+            let _ = analysis::fail(&pool, &job.analysis_id, &message).await;
+            let _ = chain::record_evidence_event(
+                &pool,
+                &evidence.case_id,
+                &evidence_id,
+                None,
+                &context.user.id,
+                "ANALYSIS_FAILED",
+                Some(&message),
+                &job.operation_id,
+                None,
+            )
+            .await;
+            return Err(message);
         }
     };
 
-    let completed_at = chrono::Utc::now().to_rfc3339();
-    let msg = format!("Técnica '{}' completada exitosamente.", technique);
-
-    sqlx::query(
-        "UPDATE analyses SET status = ?1, completed_at = ?2, findings_json = ?3, report_excerpt = ?4 WHERE id = ?5"
-    )
-    .bind("completed")
-    .bind(&completed_at)
-    .bind(&result_json.to_string())
-    .bind(&msg)
-    .bind(&analysis_id)
-    .execute(&*pool)
-    .await
-    .map_err(|e| ForensatorError::Database(e).to_string())?;
-
-    chain::record_custody_action(
-        &*pool, &evidence_id, "analyzed", &session.user_id, None, Some(&msg),
+    let message = format!(
+        "Tecnica '{technique}' completada. Los resultados requieren validacion del examinador."
+    );
+    analysis::complete(&pool, &job.analysis_id, &findings, &message).await?;
+    chain::record_evidence_event(
+        &pool,
+        &evidence.case_id,
+        &evidence_id,
+        None,
+        &context.user.id,
+        "ANALYSIS_COMPLETED",
+        Some(&message),
+        &job.operation_id,
+        Some(findings),
     )
     .await
     .map_err(|e| e.to_string())?;
 
     Ok(AnalysisResult {
-        analysis_id,
+        analysis_id: job.analysis_id,
         evidence_id,
         module: technique,
         status: "completed".to_string(),
-        message: msg,
+        message,
     })
 }
