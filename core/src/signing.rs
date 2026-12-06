@@ -11,6 +11,7 @@ use std::path::Path;
 
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use rand::rngs::OsRng;
+use rand::RngCore;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, Result};
@@ -32,8 +33,10 @@ pub struct KeyPair {
 
 impl KeyPair {
     pub fn generate() -> Self {
+        let mut seed = [0u8; 32];
+        OsRng.fill_bytes(&mut seed);
         Self {
-            signing: SigningKey::generate(&mut OsRng),
+            signing: SigningKey::from_bytes(&seed),
         }
     }
 
