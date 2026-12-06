@@ -107,14 +107,17 @@ pub fn technical_report_template() -> String {
         <p>{{conclusions}}</p>
     </div>
 
-    <div class="report-hash">
-        <strong>Hash SHA-256 del Informe:</strong><br>
-        <span class="hash">{{report_hash}}</span>
+    <div class="section">
+        <h2>6. Limitaciones y Estado del Documento</h2>
+        <p><strong>Versión del informe:</strong> {{report_version}}</p>
+        <p><strong>Estado:</strong> {{report_status}}</p>
+        <p>{{limitations}}</p>
+        <p>Los hashes finales de este informe y de sus artefactos se registran en un manifiesto de integridad separado, firmado cuando hay una clave configurada. Un documento no puede contener su propio hash definitivo.</p>
     </div>
 
     <div class="footer">
-        <p>Generado por ForensatorAAP — Plataforma de Forense Digital | {{report_date}}</p>
-        <p>Este documento es un informe técnico oficial. La integridad puede verificarse mediante el hash SHA-256 incluido.</p>
+        <p>Generado por ForensatorAAP | {{report_date}}</p>
+        <p>Este documento distingue hechos verificados, observaciones, inferencias e hipótesis. No constituye por sí mismo una certificación ni una declaración de admisibilidad judicial.</p>
     </div>
 </body>
 </html>"#.to_string()
@@ -179,8 +182,16 @@ pub fn executive_report_template() -> String {
         <p>{{conclusions}}</p>
     </div>
 
+    <div class="section">
+        <h2>5. Limitaciones y Estado del Documento</h2>
+        <p><strong>Versión:</strong> {{report_version}} | <strong>Estado:</strong> {{report_status}}</p>
+        <p>{{limitations}}</p>
+        <p>La integridad de este informe se verifica mediante un manifiesto separado.</p>
+    </div>
+
     <div class="footer">
         <p>Generado por ForensatorAAP | {{report_date}}</p>
+        <p>Documento de apoyo a la investigación; no constituye una certificación oficial.</p>
     </div>
 </body>
 </html>"#.to_string()
@@ -189,11 +200,18 @@ pub fn executive_report_template() -> String {
 pub fn register_helpers<'reg: 'rc, 'rc>(hbs: &'rc mut handlebars::Handlebars<'reg>) {
     hbs.register_helper(
         "add",
-        Box::new(|h: &handlebars::Helper<'_>, _: &handlebars::Handlebars<'_>, _: &handlebars::Context, _: &mut handlebars::RenderContext<'_, '_>, out: &mut dyn handlebars::Output| -> handlebars::HelperResult {
-            let a = h.param(0).and_then(|v| v.value().as_u64()).unwrap_or(0);
-            let b = h.param(1).and_then(|v| v.value().as_u64()).unwrap_or(0);
-            out.write(&(a + b).to_string())?;
-            Ok(())
-        }),
+        Box::new(
+            |h: &handlebars::Helper<'_>,
+             _: &handlebars::Handlebars<'_>,
+             _: &handlebars::Context,
+             _: &mut handlebars::RenderContext<'_, '_>,
+             out: &mut dyn handlebars::Output|
+             -> handlebars::HelperResult {
+                let a = h.param(0).and_then(|v| v.value().as_u64()).unwrap_or(0);
+                let b = h.param(1).and_then(|v| v.value().as_u64()).unwrap_or(0);
+                out.write(&(a + b).to_string())?;
+                Ok(())
+            },
+        ),
     );
 }
