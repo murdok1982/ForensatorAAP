@@ -35,6 +35,7 @@ npm run audit:prod
 | `core/src/signing.rs` | Ed25519, corrupción, permisos 0600 |
 | `core/src/manifest.rs` | Clasificación VERIFIED/UNVERIFIED/FAILED, firma |
 | `src-tauri/tests/security_integrity.rs` | Migraciones, FK, triggers, RAW, no overwrite |
+| `src-tauri/src/reports/pdf.rs` | Estructura PDF y escapado de texto |
 | `src/lib/utils.test.ts` | Utilidades de presentación |
 
 ## Tests negativos cubiertos
