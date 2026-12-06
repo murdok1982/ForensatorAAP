@@ -1,6 +1,7 @@
+use forensator_core::rbac::Permission;
 use sqlx::SqlitePool;
-use uuid::Uuid;
 
+use crate::analysis;
 use crate::custody::chain;
 use crate::db::models::AnalysisResult;
 use crate::error::ForensatorError;
@@ -15,80 +16,96 @@ pub async fn start_firmware_analysis(
     token: String,
     pool: tauri::State<'_, SqlitePool>,
 ) -> std::result::Result<AnalysisResult, String> {
-    let session = security::validate_session(&*pool, &token).await?;
-
-    security::validate_evidence_path(&firmware_path)?;
-    security::validate_evidence_path(&output_dir)?;
-    let analysis_id = Uuid::new_v4().to_string();
-    let now = chrono::Utc::now().to_rfc3339();
-
-    sqlx::query(
-        "INSERT INTO analyses (id, evidence_id, module, status, started_at) VALUES (?1, ?2, ?3, ?4, ?5)"
-    )
-    .bind(&analysis_id)
-    .bind(&evidence_id)
-    .bind("firmware")
-    .bind("running")
-    .bind(&now)
-    .execute(&*pool)
-    .await
-    .map_err(|e| ForensatorError::Database(e).to_string())?;
-
-    chain::record_custody_action(
-        &*pool,
+    let (context, evidence) = security::authorize_evidence_permission(
+        &pool,
+        &token,
         &evidence_id,
-        "analyzed",
-        &session.user_id,
+        Permission::AnalyzeEvidence,
+    )
+    .await?;
+
+    let resolved_source = security::authorize_read_path(&context, &firmware_path)?;
+    let resolved_output = security::authorize_write_directory(&context, &output_dir)?;
+    tokio::fs::create_dir_all(&resolved_output)
+        .await
+        .map_err(|e| {
+            ForensatorError::Validation(format!("No se pudo crear el directorio: {e}")).to_string()
+        })?;
+
+    let job = analysis::start(&pool, &evidence_id, "firmware").await?;
+    chain::record_evidence_event(
+        &pool,
+        &evidence.case_id,
+        &evidence_id,
         None,
-        Some(&format!("Firmware analysis started: {}", firmware_path)),
+        &context.user.id,
+        "ANALYSIS_STARTED",
+        Some(&format!(
+            "firmware analysis on {}",
+            resolved_source.display()
+        )),
+        &job.operation_id,
+        None,
     )
     .await
     .map_err(|e| e.to_string())?;
 
-    let result = firmware::analyze_firmware(&firmware_path, &output_dir)
-        .await
-        .map_err(|e| e.to_string())?;
+    let result = match firmware::analyze_firmware(
+        &resolved_source.display().to_string(),
+        &resolved_output.display().to_string(),
+    )
+    .await
+    {
+        Ok(result) => result,
+        Err(error) => {
+            let message = error.to_string();
+            let _ = analysis::fail(&pool, &job.analysis_id, &message).await;
+            let _ = chain::record_evidence_event(
+                &pool,
+                &evidence.case_id,
+                &evidence_id,
+                None,
+                &context.user.id,
+                "ANALYSIS_FAILED",
+                Some(&message),
+                &job.operation_id,
+                None,
+            )
+            .await;
+            return Err(message);
+        }
+    };
 
-    let completed_at = chrono::Utc::now().to_rfc3339();
-    let findings = serde_json::to_value(&result)
-        .map_err(|e| ForensatorError::Serialization(e).to_string())?;
-
-    let msg = format!(
-        "Firmware analysis completed. {} file systems, {} strings extracted, {} credentials found, {} findings.",
+    let findings =
+        serde_json::to_value(&result).map_err(|e| ForensatorError::Serialization(e).to_string())?;
+    let message = format!(
+        "Analisis de firmware completado. {} sistemas de archivos, {} cadenas extraidas, {} credenciales potenciales, {} hallazgos. Los indicadores requieren validacion del examinador.",
         result.file_systems.len(),
         result.strings_found.len(),
         result.credentials.len(),
         result.findings.len(),
     );
 
-    sqlx::query(
-        "UPDATE analyses SET status = ?1, completed_at = ?2, findings_json = ?3, report_excerpt = ?4 WHERE id = ?5"
-    )
-    .bind("completed")
-    .bind(&completed_at)
-    .bind(&findings.to_string())
-    .bind(&msg)
-    .bind(&analysis_id)
-    .execute(&*pool)
-    .await
-    .map_err(|e| ForensatorError::Database(e).to_string())?;
-
-    chain::record_custody_action(
-        &*pool,
+    analysis::complete(&pool, &job.analysis_id, &findings, &message).await?;
+    chain::record_evidence_event(
+        &pool,
+        &evidence.case_id,
         &evidence_id,
-        "analyzed",
-        &session.user_id,
         None,
-        Some(&msg),
+        &context.user.id,
+        "ANALYSIS_COMPLETED",
+        Some(&message),
+        &job.operation_id,
+        Some(findings),
     )
     .await
     .map_err(|e| e.to_string())?;
 
     Ok(AnalysisResult {
-        analysis_id,
+        analysis_id: job.analysis_id,
         evidence_id,
         module: "firmware".to_string(),
         status: "completed".to_string(),
-        message: msg,
+        message,
     })
 }
