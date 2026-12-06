@@ -100,7 +100,7 @@
   - **Retries:** `0/3`
 
 - [x] **TASK-016:** Tests de núcleo, integración SQLite y frontend.
-  - **Verification:** 45 core + 5 integración + 5 frontend.
+  - **Verification:** 45 core + 7 backend + 5 frontend.
   - **Retries:** `0/3`
 
 ---
