@@ -92,3 +92,6 @@ config/settings.json
 desktop.ini
 ehthumbs.db
 Icon?
+# Tauri application icons are source assets, not OS metadata
+!src-tauri/icons/
+!src-tauri/icons/**
