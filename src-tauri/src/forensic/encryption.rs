@@ -63,7 +63,9 @@ pub async fn detect_encryption(device: &str) -> Result<EncryptionStatus> {
     } else if cfg!(target_os = "linux") {
         detect_luks(device).await
     } else {
-        Err(ForensatorError::ExternalTool("OS no soportado para deteccion de cifrado".to_string()))
+        Err(ForensatorError::ExternalTool(
+            "OS no soportado para deteccion de cifrado".to_string(),
+        ))
     }
 }
 
@@ -81,24 +83,22 @@ pub async fn detect_bitlocker(drive_letter: &str) -> Result<EncryptionStatus> {
             let stdout = String::from_utf8_lossy(&out.stdout);
             parse_bitlocker_status(drive_letter, &stdout)
         }
-        Err(_) => {
-            Ok(EncryptionStatus {
-                device: drive_letter.to_string(),
-                encryption_type: EncryptionType::BitLocker,
-                is_encrypted: false,
-                status: "manage-bde no disponible o drive no encontrado".to_string(),
-                details: EncryptionDetails {
-                    protection_status: None,
-                    encryption_method: None,
-                    cipher: None,
-                    volume_type: None,
-                    key_size: None,
-                    conversion_status: None,
-                    percentage_encrypted: None,
-                    lock_status: None,
-                },
-            })
-        }
+        Err(_) => Ok(EncryptionStatus {
+            device: drive_letter.to_string(),
+            encryption_type: EncryptionType::BitLocker,
+            is_encrypted: false,
+            status: "manage-bde no disponible o drive no encontrado".to_string(),
+            details: EncryptionDetails {
+                protection_status: None,
+                encryption_method: None,
+                cipher: None,
+                volume_type: None,
+                key_size: None,
+                conversion_status: None,
+                percentage_encrypted: None,
+                lock_status: None,
+            },
+        }),
     }
 }
 
@@ -113,17 +113,24 @@ fn parse_bitlocker_status(device: &str, output: &str) -> Result<EncryptionStatus
     for line in output.lines() {
         let trimmed = line.trim();
 
-        if trimmed.starts_with("Protection Status:") || trimmed.starts_with("Estado de proteccion:") {
+        if trimmed.starts_with("Protection Status:") || trimmed.starts_with("Estado de proteccion:")
+        {
             let val = extract_value(trimmed);
             is_encrypted = val.contains("On") || val.contains("Activada");
             protection_status = Some(val);
-        } else if trimmed.starts_with("Encryption Method:") || trimmed.starts_with("Metodo de cifrado:") {
+        } else if trimmed.starts_with("Encryption Method:")
+            || trimmed.starts_with("Metodo de cifrado:")
+        {
             encryption_method = Some(extract_value(trimmed));
         } else if trimmed.starts_with("Cipher:") || trimmed.starts_with("Cifrado:") {
             cipher = Some(extract_value(trimmed));
-        } else if trimmed.starts_with("Conversion Status:") || trimmed.starts_with("Estado de conversion:") {
+        } else if trimmed.starts_with("Conversion Status:")
+            || trimmed.starts_with("Estado de conversion:")
+        {
             conversion_status = Some(extract_value(trimmed));
-        } else if trimmed.starts_with("Percentage Encrypted:") || trimmed.starts_with("Porcentaje cifrado:") {
+        } else if trimmed.starts_with("Percentage Encrypted:")
+            || trimmed.starts_with("Porcentaje cifrado:")
+        {
             let val = extract_value(trimmed);
             percentage_encrypted = val.trim_end_matches('%').parse().ok();
         }
@@ -189,24 +196,22 @@ pub async fn detect_filevault(device: &str) -> Result<EncryptionStatus> {
                 },
             })
         }
-        Err(_) => {
-            Ok(EncryptionStatus {
-                device: device.to_string(),
-                encryption_type: EncryptionType::FileVault,
-                is_encrypted: false,
-                status: "fdesetup no disponible".to_string(),
-                details: EncryptionDetails {
-                    protection_status: None,
-                    encryption_method: None,
-                    cipher: None,
-                    volume_type: None,
-                    key_size: None,
-                    conversion_status: None,
-                    percentage_encrypted: None,
-                    lock_status: None,
-                },
-            })
-        }
+        Err(_) => Ok(EncryptionStatus {
+            device: device.to_string(),
+            encryption_type: EncryptionType::FileVault,
+            is_encrypted: false,
+            status: "fdesetup no disponible".to_string(),
+            details: EncryptionDetails {
+                protection_status: None,
+                encryption_method: None,
+                cipher: None,
+                volume_type: None,
+                key_size: None,
+                conversion_status: None,
+                percentage_encrypted: None,
+                lock_status: None,
+            },
+        }),
     }
 }
 
@@ -243,24 +248,22 @@ pub async fn detect_luks(device: &str) -> Result<EncryptionStatus> {
             let stdout = String::from_utf8_lossy(&out.stdout);
             parse_luks_dump(device, &stdout)
         }
-        Err(_) => {
-            Ok(EncryptionStatus {
-                device: device.to_string(),
-                encryption_type: EncryptionType::LUKS,
-                is_encrypted: false,
-                status: "cryptsetup no disponible".to_string(),
-                details: EncryptionDetails {
-                    protection_status: None,
-                    encryption_method: None,
-                    cipher: None,
-                    volume_type: None,
-                    key_size: None,
-                    conversion_status: None,
-                    percentage_encrypted: None,
-                    lock_status: None,
-                },
-            })
-        }
+        Err(_) => Ok(EncryptionStatus {
+            device: device.to_string(),
+            encryption_type: EncryptionType::LUKS,
+            is_encrypted: false,
+            status: "cryptsetup no disponible".to_string(),
+            details: EncryptionDetails {
+                protection_status: None,
+                encryption_method: None,
+                cipher: None,
+                volume_type: None,
+                key_size: None,
+                conversion_status: None,
+                percentage_encrypted: None,
+                lock_status: None,
+            },
+        }),
     }
 }
 
@@ -329,7 +332,11 @@ pub async fn detect_veracrypt(volume_path: &str) -> Result<VeraCryptHeader> {
     Ok(VeraCryptHeader {
         path: volume_path.to_string(),
         is_veracrypt,
-        volume_type: if is_veracrypt { "standard".to_string() } else { "none".to_string() },
+        volume_type: if is_veracrypt {
+            "standard".to_string()
+        } else {
+            "none".to_string()
+        },
         encryption_algo: None,
         header_size: 512,
     })
@@ -347,11 +354,7 @@ fn detect_veracrypt_signature(header: &[u8]) -> bool {
     }
 
     let all_ff = salt.iter().all(|&b| b == 0xFF);
-    if all_ff {
-        return false;
-    }
-
-    true
+    !all_ff
 }
 
 pub async fn detect_all_encryption(devices: &[String]) -> Result<Vec<EncryptionStatus>> {
