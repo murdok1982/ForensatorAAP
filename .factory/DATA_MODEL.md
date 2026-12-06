@@ -34,6 +34,7 @@ users 1──N alert_reads
 - `001_initial.sql`: esquema base.
 - `002_sessions.sql`: sesiones y login_attempts (legado).
 - `003_evidence_integrity.sql`: endurecimiento, tablas nuevas y triggers.
+- `004_remove_default_credential.sql`: destruye el verificador bcrypt público de la cuenta sembrada.
 
 SQLx aplica checksums; una migración ya aplicada no se edita.
 
