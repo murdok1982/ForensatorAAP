@@ -1,6 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import { Loader2, CheckCircle, XCircle } from "lucide-react";
 import type { AnalysisResult } from "@/lib/types";
+import { cn } from "@/lib/utils";
 import { EmptyState } from "./EmptyState";
 import type { AnalysisState } from "@/hooks/useAnalysis";
 
@@ -44,9 +45,15 @@ export function AnalysisPanel({
       )}
       {estado === "done" && data && (
         <div className="space-y-3">
-          <div className="flex items-center gap-2 text-success">
-            <CheckCircle className="w-5 h-5" aria-hidden="true" />
-            <span className="text-body font-medium">Operacion completada</span>
+          <div className={cn("flex items-center gap-2", data.status === "running" ? "text-info" : "text-success")}>
+            {data.status === "running" ? (
+              <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
+            ) : (
+              <CheckCircle className="w-5 h-5" aria-hidden="true" />
+            )}
+            <span className="text-body font-medium">
+              {data.status === "running" ? "Operacion iniciada" : "Operacion completada"}
+            </span>
           </div>
           <div className="bg-base rounded-lg p-3 space-y-2 text-caption">
             <div className="flex justify-between">
