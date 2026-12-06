@@ -45,9 +45,22 @@ impl PathPolicy {
             .map_err(|error| CoreError::InvalidPath(format!("{input}: {error}")))?;
 
         if !canonical.is_file() && !canonical.is_dir() {
-            return Err(CoreError::InvalidPath(format!(
-                "{input}: not a regular file or directory"
-            )));
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::FileTypeExt;
+                let metadata = std::fs::metadata(&canonical)?;
+                if !metadata.file_type().is_block_device() {
+                    return Err(CoreError::InvalidPath(format!(
+                        "{input}: not a regular file, directory or block device"
+                    )));
+                }
+            }
+            #[cfg(not(unix))]
+            {
+                return Err(CoreError::InvalidPath(format!(
+                    "{input}: not a regular file or directory"
+                )));
+            }
         }
 
         if !self.allow_sensitive && is_sensitive(&canonical) {

@@ -74,16 +74,35 @@ pub async fn add_evidence(
     let metadata = tokio::fs::metadata(&resolved).await.map_err(|e| {
         ForensatorError::Validation(format!("Ruta de evidencia invalida: {e}")).to_string()
     })?;
-    if !metadata.is_file() {
+    let is_block_device = {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::FileTypeExt;
+            metadata.file_type().is_block_device()
+        }
+        #[cfg(not(unix))]
+        {
+            false
+        }
+    };
+
+    if !metadata.is_file() && !is_block_device {
         return Err(ForensatorError::Validation(
-            "La evidencia registrada debe ser un archivo regular".to_string(),
+            "La evidencia debe ser un archivo regular o un dispositivo de bloque".to_string(),
         )
         .to_string());
     }
 
-    let digests = forensator_core::hash::hash_file(&resolved).map_err(|e| {
-        ForensatorError::Forensic(format!("No se pudo calcular el hash: {e}")).to_string()
-    })?;
+    // Hashing a live block device at registration would read the entire device
+    // and would not be a stable snapshot. The acquisition engine computes the
+    // stream digest during the image operation and records it in the manifest.
+    let digests = if metadata.is_file() {
+        Some(forensator_core::hash::hash_file(&resolved).map_err(|e| {
+            ForensatorError::Forensic(format!("No se pudo calcular el hash: {e}")).to_string()
+        })?)
+    } else {
+        None
+    };
 
     let existing_count = sqlx::query_scalar::<_, i64>(
         "SELECT COUNT(*) FROM evidences WHERE case_id = ?1 AND deleted_at IS NULL",
@@ -113,12 +132,17 @@ pub async fn add_evidence(
         source_type: data.source_type.clone(),
         source_path: Some(source_path.clone()),
         acquisition_method: data.acquisition_method.clone(),
-        sha256_hash: Some(digests.sha256.clone()),
-        md5_hash: Some(digests.md5.clone()),
-        size_bytes: Some(digests.size_bytes as i64),
+        sha256_hash: digests.as_ref().map(|value| value.sha256.clone()),
+        md5_hash: digests.as_ref().map(|value| value.md5.clone()),
+        size_bytes: digests
+            .as_ref()
+            .map(|value| value.size_bytes as i64)
+            .or_else(|| {
+                crate::acquisition::platform::source_size(&resolved).map(|value| value as i64)
+            }),
         acquired_at: now.clone(),
         acquired_by: context.user.id.clone(),
-        sha512_hash: Some(digests.sha512.clone()),
+        sha512_hash: digests.as_ref().map(|value| value.sha512.clone()),
         status: EvidenceState::Registered.as_str().to_string(),
         verification_status: "UNVERIFIED".to_string(),
         storage_path: Some(source_path.clone()),
@@ -171,11 +195,18 @@ pub async fn add_evidence(
         Some("evidence registered with initial digests"),
         &operation_id,
         Some(serde_json::json!({
-            "sha256": digests.sha256,
-            "sha512": digests.sha512,
-            "md5_for_compatibility": digests.md5,
-            "size_bytes": digests.size_bytes,
+            "sha256": digests.as_ref().map(|value| value.sha256.clone()),
+            "sha512": digests.as_ref().map(|value| value.sha512.clone()),
+            "md5_for_compatibility": digests.as_ref().map(|value| value.md5.clone()),
+            "size_bytes": digests.as_ref().map(|value| value.size_bytes)
+                .or_else(|| crate::acquisition::platform::source_size(&resolved)),
             "source_path": source_path,
+            "block_device": is_block_device,
+            "limitation": if is_block_device {
+                Some("el dispositivo no se hashea al registrar; la adquisicion calcula el hash del flujo")
+            } else {
+                None
+            },
         })),
     )
     .await
