@@ -140,7 +140,7 @@ npm run build
 Resultados de referencia en esta estación (Linux, Rust 1.100, Node 22.22):
 
 - `core`: 45 tests OK.
-- `src-tauri`: 5 tests de integración OK.
+- `src-tauri`: 7 tests (2 PDF + 5 integración) OK.
 - `frontend`: 5 tests OK, ESLint sin warnings, build de producción OK.
 
 Estos resultados corresponden al entorno indicado; no se extrapolan a otras
