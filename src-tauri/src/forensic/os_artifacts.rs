@@ -213,7 +213,8 @@ async fn extract_shimcache(system_root: &str) -> Result<Vec<RegistryValue>> {
     if let Ok(out) = output {
         let stdout = String::from_utf8_lossy(&out.stdout);
         entries.push(RegistryValue {
-            key_path: "HKLM\\SYSTEM\\ControlSet001\\Control\\Session Manager\\AppCompatCache".to_string(),
+            key_path: "HKLM\\SYSTEM\\ControlSet001\\Control\\Session Manager\\AppCompatCache"
+                .to_string(),
             value_name: "AppCompatCache".to_string(),
             value_type: "REG_BINARY".to_string(),
             value_data: format!("{} bytes", stdout.len()),
@@ -235,8 +236,9 @@ pub async fn analyze_prefetch_files(prefetch_dir: &str) -> Result<Vec<PrefetchEn
     let mut dir_entries = tokio::fs::read_dir(prefetch_dir).await?;
     while let Some(entry) = dir_entries.next_entry().await? {
         let path = entry.path();
-        if path.extension().map_or(false, |ext| ext == "pf") {
-            let name = path.file_stem()
+        if path.extension().is_some_and(|ext| ext == "pf") {
+            let name = path
+                .file_stem()
                 .unwrap_or_default()
                 .to_string_lossy()
                 .to_string();
@@ -268,7 +270,7 @@ pub async fn parse_evtx_files(evtx_dir: &str) -> Result<Vec<EvtxEvent>> {
     let mut dir_entries = tokio::fs::read_dir(evtx_dir).await?;
     while let Some(entry) = dir_entries.next_entry().await? {
         let path = entry.path();
-        if path.extension().map_or(false, |ext| ext == "evtx") {
+        if path.extension().is_some_and(|ext| ext == "evtx") {
             let file_events = parse_single_evtx(&path.to_string_lossy()).await?;
             events.extend(file_events);
         }
@@ -305,17 +307,13 @@ async fn parse_single_evtx(file_path: &str) -> Result<Vec<EvtxEvent>> {
                     current_event_id = val.parse().unwrap_or(0);
                 }
             } else if trimmed.starts_with("TimeCreated") || trimmed.contains("TimeCreated") {
-                current_timestamp = extract_value_after(trimmed, "TimeCreated")
-                    .unwrap_or_default();
+                current_timestamp = extract_value_after(trimmed, "TimeCreated").unwrap_or_default();
             } else if trimmed.contains("Provider Name") {
-                current_provider = extract_value_after(trimmed, "Name")
-                    .unwrap_or_default();
+                current_provider = extract_value_after(trimmed, "Name").unwrap_or_default();
             } else if trimmed.contains("Channel") {
-                current_channel = extract_value_after(trimmed, "Channel")
-                    .unwrap_or_default();
+                current_channel = extract_value_after(trimmed, "Channel").unwrap_or_default();
             } else if trimmed.contains("Computer") {
-                current_computer = extract_value_after(trimmed, "Computer")
-                    .unwrap_or_default();
+                current_computer = extract_value_after(trimmed, "Computer").unwrap_or_default();
             }
 
             if trimmed == "</Event>" || trimmed.starts_with("System ") && current_event_id > 0 {
@@ -340,16 +338,24 @@ async fn parse_single_evtx(file_path: &str) -> Result<Vec<EvtxEvent>> {
 fn extract_value_after(line: &str, key: &str) -> Option<String> {
     let idx = line.find(key)?;
     let after_key = &line[idx + key.len()..];
-    let after_key = after_key.trim_start_matches(|c: char| c == ':' || c == '=' || c == ' ');
+    let after_key = after_key.trim_start_matches([':', '=', ' ']);
 
-    let value = if after_key.starts_with('"') {
-        let end = after_key[1..].find('"').unwrap_or(after_key.len() - 1);
-        after_key[1..1 + end].to_string()
+    let value = if let Some(inner) = after_key.strip_prefix('"') {
+        let end = inner.find('"').unwrap_or(inner.len());
+        inner[..end].to_string()
     } else {
-        after_key.split_whitespace().next().unwrap_or("").to_string()
+        after_key
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .to_string()
     };
 
-    if value.is_empty() { None } else { Some(value) }
+    if value.is_empty() {
+        None
+    } else {
+        Some(value)
+    }
 }
 
 pub async fn parse_lnk_files(directory: &str) -> Result<Vec<LnkFile>> {
@@ -363,7 +369,7 @@ pub async fn parse_lnk_files(directory: &str) -> Result<Vec<LnkFile>> {
     let mut dir_entries = tokio::fs::read_dir(directory).await?;
     while let Some(entry) = dir_entries.next_entry().await? {
         let path = entry.path();
-        if path.extension().map_or(false, |ext| ext == "lnk") {
+        if path.extension().is_some_and(|ext| ext == "lnk") {
             let metadata = tokio::fs::metadata(&path).await?;
             lnk_files.push(LnkFile {
                 path: path.to_string_lossy().to_string(),
@@ -453,16 +459,15 @@ async fn parse_bash_history(path: &str) -> Result<Vec<BashHistoryEntry>> {
     }
 
     let content = tokio::fs::read_to_string(path).await?;
-    let mut line_num = 0u32;
     let mut current_timestamp: Option<String> = None;
 
-    for line in content.lines() {
-        line_num += 1;
+    for (index, line) in content.lines().enumerate() {
+        let line_num = index as u32 + 1;
 
         if line.starts_with("#") && line.len() > 1 {
             if let Ok(epoch) = line[1..].parse::<i64>() {
-                current_timestamp = chrono::DateTime::from_timestamp(epoch, 0)
-                    .map(|dt| dt.to_rfc3339());
+                current_timestamp =
+                    chrono::DateTime::from_timestamp(epoch, 0).map(|dt| dt.to_rfc3339());
             }
             continue;
         }
@@ -548,13 +553,15 @@ pub async fn analyze_systemd_journal(machine_path: &str) -> Result<Vec<EvtxEvent
         let stdout = String::from_utf8_lossy(&out.stdout);
         for line in stdout.lines() {
             if let Ok(json) = serde_json::from_str::<serde_json::Value>(line) {
-                let event_id = json.get("__REALTIME_TIMESTAMP")
+                let event_id = json
+                    .get("__REALTIME_TIMESTAMP")
                     .and_then(|v| v.as_str())
                     .and_then(|s| s.parse::<u64>().ok())
                     .map(|ts| (ts / 1_000_000) as u32)
                     .unwrap_or(0);
 
-                let timestamp = json.get("__REALTIME_TIMESTAMP")
+                let timestamp = json
+                    .get("__REALTIME_TIMESTAMP")
                     .and_then(|v| v.as_str())
                     .and_then(|s| s.parse::<u64>().ok())
                     .map(|ts| {
@@ -567,11 +574,27 @@ pub async fn analyze_systemd_journal(machine_path: &str) -> Result<Vec<EvtxEvent
                 events.push(EvtxEvent {
                     event_id,
                     timestamp,
-                    level: json.get("PRIORITY").and_then(|v| v.as_str()).unwrap_or("6").to_string(),
-                    provider: json.get("SYSLOG_IDENTIFIER").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                    level: json
+                        .get("PRIORITY")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("6")
+                        .to_string(),
+                    provider: json
+                        .get("SYSLOG_IDENTIFIER")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string(),
                     channel: "systemd".to_string(),
-                    computer: json.get("_HOSTNAME").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-                    event_data: json.get("MESSAGE").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                    computer: json
+                        .get("_HOSTNAME")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string(),
+                    event_data: json
+                        .get("MESSAGE")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string(),
                 });
             }
         }
@@ -612,9 +635,17 @@ async fn analyze_unified_log(_root_path: &str) -> Result<Vec<RegistryValue>> {
                 for item in arr {
                     entries.push(RegistryValue {
                         key_path: "unified_log".to_string(),
-                        value_name: item.get("eventMessage").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                        value_name: item
+                            .get("eventMessage")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string(),
                         value_type: "log_entry".to_string(),
-                        value_data: item.get("timestamp").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                        value_data: item
+                            .get("timestamp")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string(),
                         last_write: None,
                     });
                 }
