@@ -301,15 +301,42 @@ pub async fn start_disk_imaging(
         .execute(&pool_clone)
         .await;
 
+        // Preserve any digest recorded at registration. Fill missing values from
+        // the acquisition stream (typical for block devices, which cannot be
+        // hashed safely at registration time).
         let _ = sqlx::query(
             "UPDATE evidences SET status = 'ACQUIRED', verification_status = ?1,
-             acquisition_method = ?2, updated_at = ?3, operation_id = ?4 WHERE id = ?5",
+             acquisition_method = ?2, updated_at = ?3, operation_id = ?4,
+             sha256_hash = COALESCE(sha256_hash, ?6),
+             sha512_hash = COALESCE(sha512_hash, ?7),
+             md5_hash = COALESCE(md5_hash, ?8),
+             size_bytes = COALESCE(size_bytes, ?9)
+             WHERE id = ?5",
         )
         .bind(&verified_label)
         .bind(&manifest.destination.container_format)
         .bind(&completed_at)
         .bind(&operation_for_task)
         .bind(&evidence_for_task)
+        .bind(
+            manifest
+                .source_hash
+                .as_ref()
+                .map(|value| value.sha256.clone()),
+        )
+        .bind(
+            manifest
+                .source_hash
+                .as_ref()
+                .map(|value| value.sha512.clone()),
+        )
+        .bind(manifest.source_hash.as_ref().map(|value| value.md5.clone()))
+        .bind(
+            manifest
+                .source_hash
+                .as_ref()
+                .map(|value| value.size_bytes as i64),
+        )
         .execute(&pool_clone)
         .await;
 
