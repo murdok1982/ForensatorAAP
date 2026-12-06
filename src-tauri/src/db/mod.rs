@@ -1,13 +1,20 @@
-use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 use sqlx::SqlitePool;
+use std::path::Path;
 use std::str::FromStr;
+use std::time::Duration;
 
 pub mod models;
 
-pub async fn init_db(db_path: &str) -> Result<SqlitePool, sqlx::Error> {
-    let options = SqliteConnectOptions::from_str(db_path)?
+/// Opens the database, applies versioned migrations transactionally and
+/// verifies that SQLite foreign key enforcement is actually enabled.
+pub async fn init_db(db_path: &Path) -> Result<SqlitePool, sqlx::Error> {
+    let url = format!("sqlite:{}", db_path.display());
+    let options = SqliteConnectOptions::from_str(&url)?
         .create_if_missing(true)
-        .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal)
+        .journal_mode(SqliteJournalMode::Wal)
+        .synchronous(SqliteSynchronous::Full)
+        .busy_timeout(Duration::from_secs(10))
         .foreign_keys(true);
 
     let pool = SqlitePoolOptions::new()
@@ -15,25 +22,16 @@ pub async fn init_db(db_path: &str) -> Result<SqlitePool, sqlx::Error> {
         .connect_with(options)
         .await?;
 
-    run_migrations(&pool).await?;
+    sqlx::migrate!("./migrations").run(&pool).await?;
 
-    Ok(pool)
-}
-
-async fn run_migrations(pool: &SqlitePool) -> Result<(), sqlx::Error> {
-    let migrations = [
-        include_str!("../../migrations/001_initial.sql"),
-        include_str!("../../migrations/002_sessions.sql"),
-    ];
-
-    for migration_sql in migrations {
-        for statement in migration_sql.split(';') {
-            let trimmed = statement.trim();
-            if !trimmed.is_empty() {
-                sqlx::query(trimmed).execute(pool).await?;
-            }
-        }
+    let enabled: (i64,) = sqlx::query_as("PRAGMA foreign_keys")
+        .fetch_one(&pool)
+        .await?;
+    if enabled.0 != 1 {
+        return Err(sqlx::Error::Configuration(
+            "SQLite foreign key enforcement could not be enabled".into(),
+        ));
     }
 
-    Ok(())
+    Ok(pool)
 }
