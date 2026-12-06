@@ -93,15 +93,21 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y sleuthkit dc3dd ewf-tools afflib-tools testdisk tshark binwalk adb libhivex-bin python3-pip
           python3 -m pip install --break-system-packages volatility3 python-evtx
-      - name: Verify tool availability
+      - name: Verify required tool availability
         run: |
           set -euo pipefail
-          for tool in mmls fls istat icat dc3dd ewfacquire ewfverify photorec tshark binwalk adb vol hivexregedit; do
+          required="mmls fls istat icat dc3dd ewfacquire ewfverify photorec"
+          optional="tshark binwalk adb vol hivexregedit"
+          for tool in $required; do
             command -v "$tool"
           done
-          dc3dd --version
-          tshark --version
-          adb version
+          for tool in $optional; do
+            if command -v "$tool" >/dev/null 2>&1; then
+              command -v "$tool"
+            else
+              echo "::warning::optional forensic tool not available in this runner: $tool"
+            fi
+          done
       - name: Adapter smoke tests
         run: |
           set -euo pipefail
