@@ -1,4 +1,7 @@
 //! Dashboard metrics computed from real database state.
+//!
+//! All queries are static SQL strings with bound parameters. The SQLx 0.9
+//! `SqlSafeStr` requirement prevents the previous string-built filter.
 
 use forensator_core::rbac::{Permission, Role};
 use serde::Serialize;
@@ -28,90 +31,98 @@ pub async fn dashboard_metrics(
         security::authorize_global_permission(&pool, &token, Permission::ReadCase).await?;
 
     let is_admin = security::role_of(&context.user) == Role::Administrator;
-    let user_id = context.user.id.clone();
-
-    let case_filter = if is_admin {
-        "1 = 1".to_string()
+    // An empty scope user means "all cases" for administrators. A UUID never
+    // equals the empty string, so this cannot widen a normal user's scope.
+    let scope_user = if is_admin {
+        String::new()
     } else {
-        format!(
-            "(c.examiner_id = '{uid}' OR c.created_by = '{uid}' OR EXISTS (
-                SELECT 1 FROM case_members m
-                WHERE m.case_id = c.id AND m.user_id = '{uid}' AND m.revoked_at IS NULL))",
-            uid = user_id.replace('\'', "''")
-        )
+        context.user.id.clone()
     };
 
-    let total_cases: (i64,) = sqlx::query_as(&format!(
-        "SELECT COUNT(*) FROM cases c WHERE c.deleted_at IS NULL AND {case_filter}"
+    let total_cases: (i64,) = sqlx::query_as(concat!(
+        "SELECT COUNT(*) FROM cases c WHERE c.deleted_at IS NULL AND ",
+        "(?1 = '' OR c.examiner_id = ?1 OR c.created_by = ?1 OR EXISTS (",
+        "SELECT 1 FROM case_members m WHERE m.case_id = c.id AND m.user_id = ?1 AND m.revoked_at IS NULL))"
     ))
-    .fetch_one(&*pool)
+    .bind(&scope_user)
+    .fetch_one(pool.inner())
     .await
     .map_err(|e| ForensatorError::Database(e).to_string())?;
 
-    let active_cases: (i64,) = sqlx::query_as(&format!(
-        "SELECT COUNT(*) FROM cases c
-         WHERE c.deleted_at IS NULL AND c.status = 'in_progress' AND {case_filter}"
+    let active_cases: (i64,) = sqlx::query_as(concat!(
+        "SELECT COUNT(*) FROM cases c WHERE c.deleted_at IS NULL AND c.status = 'in_progress' AND ",
+        "(?1 = '' OR c.examiner_id = ?1 OR c.created_by = ?1 OR EXISTS (",
+        "SELECT 1 FROM case_members m WHERE m.case_id = c.id AND m.user_id = ?1 AND m.revoked_at IS NULL))"
     ))
-    .fetch_one(&*pool)
+    .bind(&scope_user)
+    .fetch_one(pool.inner())
     .await
     .map_err(|e| ForensatorError::Database(e).to_string())?;
 
-    let analyses_in_progress: (i64,) = sqlx::query_as(&format!(
-        "SELECT COUNT(*) FROM analyses a
-         JOIN evidences e ON e.id = a.evidence_id
-         JOIN cases c ON c.id = e.case_id
-         WHERE a.status = 'running' AND e.deleted_at IS NULL AND {case_filter}"
+    let analyses_in_progress: (i64,) = sqlx::query_as(concat!(
+        "SELECT COUNT(*) FROM analyses a JOIN evidences e ON e.id = a.evidence_id ",
+        "JOIN cases c ON c.id = e.case_id WHERE a.status = 'running' AND e.deleted_at IS NULL AND ",
+        "(?1 = '' OR c.examiner_id = ?1 OR c.created_by = ?1 OR EXISTS (",
+        "SELECT 1 FROM case_members m WHERE m.case_id = c.id AND m.user_id = ?1 AND m.revoked_at IS NULL))"
     ))
-    .fetch_one(&*pool)
+    .bind(&scope_user)
+    .fetch_one(pool.inner())
     .await
     .map_err(|e| ForensatorError::Database(e).to_string())?;
 
-    let completed_today: (i64,) = sqlx::query_as(&format!(
-        "SELECT COUNT(*) FROM analyses a
-         JOIN evidences e ON e.id = a.evidence_id
-         JOIN cases c ON c.id = e.case_id
-         WHERE a.status = 'completed' AND date(a.completed_at) = date('now')
-           AND e.deleted_at IS NULL AND {case_filter}"
+    let completed_today: (i64,) = sqlx::query_as(concat!(
+        "SELECT COUNT(*) FROM analyses a JOIN evidences e ON e.id = a.evidence_id ",
+        "JOIN cases c ON c.id = e.case_id WHERE a.status = 'completed' ",
+        "AND date(a.completed_at) = date('now') AND e.deleted_at IS NULL AND ",
+        "(?1 = '' OR c.examiner_id = ?1 OR c.created_by = ?1 OR EXISTS (",
+        "SELECT 1 FROM case_members m WHERE m.case_id = c.id AND m.user_id = ?1 AND m.revoked_at IS NULL))"
     ))
-    .fetch_one(&*pool)
+    .bind(&scope_user)
+    .fetch_one(pool.inner())
     .await
     .map_err(|e| ForensatorError::Database(e).to_string())?;
 
-    let evidences_processed: (i64,) = sqlx::query_as(&format!(
-        "SELECT COUNT(*) FROM evidences e JOIN cases c ON c.id = e.case_id
-         WHERE e.deleted_at IS NULL
-           AND e.status IN ('ACQUIRED', 'ANALYZED', 'EXPORTED', 'ARCHIVED', 'SEALED')
-           AND {case_filter}"
+    let evidences_processed: (i64,) = sqlx::query_as(concat!(
+        "SELECT COUNT(*) FROM evidences e JOIN cases c ON c.id = e.case_id ",
+        "WHERE e.deleted_at IS NULL AND e.status IN ('ACQUIRED','ANALYZED','EXPORTED','ARCHIVED','SEALED') AND ",
+        "(?1 = '' OR c.examiner_id = ?1 OR c.created_by = ?1 OR EXISTS (",
+        "SELECT 1 FROM case_members m WHERE m.case_id = c.id AND m.user_id = ?1 AND m.revoked_at IS NULL))"
     ))
-    .fetch_one(&*pool)
+    .bind(&scope_user)
+    .fetch_one(pool.inner())
     .await
     .map_err(|e| ForensatorError::Database(e).to_string())?;
 
-    let pending_evidences: (i64,) = sqlx::query_as(&format!(
-        "SELECT COUNT(*) FROM evidences e JOIN cases c ON c.id = e.case_id
-         WHERE e.deleted_at IS NULL
-           AND e.status IN ('RECEIVED', 'REGISTERED', 'ACQUIRING')
-           AND {case_filter}"
+    let pending_evidences: (i64,) = sqlx::query_as(concat!(
+        "SELECT COUNT(*) FROM evidences e JOIN cases c ON c.id = e.case_id ",
+        "WHERE e.deleted_at IS NULL AND e.status IN ('RECEIVED','REGISTERED','ACQUIRING') AND ",
+        "(?1 = '' OR c.examiner_id = ?1 OR c.created_by = ?1 OR EXISTS (",
+        "SELECT 1 FROM case_members m WHERE m.case_id = c.id AND m.user_id = ?1 AND m.revoked_at IS NULL))"
     ))
-    .fetch_one(&*pool)
+    .bind(&scope_user)
+    .fetch_one(pool.inner())
     .await
     .map_err(|e| ForensatorError::Database(e).to_string())?;
 
-    let failed_analyses: (i64,) = sqlx::query_as(&format!(
-        "SELECT COUNT(*) FROM analyses a
-         JOIN evidences e ON e.id = a.evidence_id
-         JOIN cases c ON c.id = e.case_id
-         WHERE a.status = 'failed' AND e.deleted_at IS NULL AND {case_filter}"
+    let failed_analyses: (i64,) = sqlx::query_as(concat!(
+        "SELECT COUNT(*) FROM analyses a JOIN evidences e ON e.id = a.evidence_id ",
+        "JOIN cases c ON c.id = e.case_id WHERE a.status = 'failed' AND e.deleted_at IS NULL AND ",
+        "(?1 = '' OR c.examiner_id = ?1 OR c.created_by = ?1 OR EXISTS (",
+        "SELECT 1 FROM case_members m WHERE m.case_id = c.id AND m.user_id = ?1 AND m.revoked_at IS NULL))"
     ))
-    .fetch_one(&*pool)
+    .bind(&scope_user)
+    .fetch_one(pool.inner())
     .await
     .map_err(|e| ForensatorError::Database(e).to_string())?;
 
-    let failed_verifications: (i64,) = sqlx::query_as(&format!(
-        "SELECT COUNT(*) FROM evidences e JOIN cases c ON c.id = e.case_id
-         WHERE e.deleted_at IS NULL AND e.verification_status = 'FAILED' AND {case_filter}"
+    let failed_verifications: (i64,) = sqlx::query_as(concat!(
+        "SELECT COUNT(*) FROM evidences e JOIN cases c ON c.id = e.case_id ",
+        "WHERE e.deleted_at IS NULL AND e.verification_status = 'FAILED' AND ",
+        "(?1 = '' OR c.examiner_id = ?1 OR c.created_by = ?1 OR EXISTS (",
+        "SELECT 1 FROM case_members m WHERE m.case_id = c.id AND m.user_id = ?1 AND m.revoked_at IS NULL))"
     ))
-    .fetch_one(&*pool)
+    .bind(&scope_user)
+    .fetch_one(pool.inner())
     .await
     .map_err(|e| ForensatorError::Database(e).to_string())?;
 
