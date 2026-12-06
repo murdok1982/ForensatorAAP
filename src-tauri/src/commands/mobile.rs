@@ -1,6 +1,7 @@
+use forensator_core::rbac::Permission;
 use sqlx::SqlitePool;
-use uuid::Uuid;
 
+use crate::analysis;
 use crate::custody::chain;
 use crate::db::models::AnalysisResult;
 use crate::error::ForensatorError;
@@ -8,6 +9,7 @@ use crate::forensic::mobile;
 use crate::security;
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn start_mobile_extraction(
     evidence_id: String,
     device_type: String,
@@ -16,98 +18,116 @@ pub async fn start_mobile_extraction(
     token: String,
     pool: tauri::State<'_, SqlitePool>,
 ) -> std::result::Result<AnalysisResult, String> {
-    let session = security::validate_session(&*pool, &token).await?;
-
-    security::validate_evidence_path(&output_dir)?;
-    let analysis_id = Uuid::new_v4().to_string();
-    let now = chrono::Utc::now().to_rfc3339();
-
-    sqlx::query(
-        "INSERT INTO analyses (id, evidence_id, module, status, started_at) VALUES (?1, ?2, ?3, ?4, ?5)"
-    )
-    .bind(&analysis_id)
-    .bind(&evidence_id)
-    .bind("mobile")
-    .bind("running")
-    .bind(&now)
-    .execute(&*pool)
-    .await
-    .map_err(|e| ForensatorError::Database(e).to_string())?;
-
-    chain::record_custody_action(
-        &*pool,
+    let (context, evidence) = security::authorize_evidence_permission(
+        &pool,
+        &token,
         &evidence_id,
-        "analyzed",
-        &session.user_id,
+        Permission::AcquireEvidence,
+    )
+    .await?;
+
+    let resolved_output = security::authorize_write_directory(&context, &output_dir)?;
+    tokio::fs::create_dir_all(&resolved_output)
+        .await
+        .map_err(|e| {
+            ForensatorError::Validation(format!("No se pudo crear el directorio: {e}")).to_string()
+        })?;
+
+    let job = analysis::start(&pool, &evidence_id, "mobile").await?;
+    chain::record_evidence_event(
+        &pool,
+        &evidence.case_id,
+        &evidence_id,
         None,
-        Some(&format!("Mobile extraction started for {} device", device_type)),
+        &context.user.id,
+        "ACQUISITION_STARTED",
+        Some(&format!("extraccion movil {device_type}")),
+        &job.operation_id,
+        None,
     )
     .await
     .map_err(|e| e.to_string())?;
 
     let result = match device_type.as_str() {
         "android" => {
-            let dev_id = device_id.ok_or_else(|| {
-                ForensatorError::Validation("Device ID required for Android extraction".to_string()).to_string()
+            let device = device_id.ok_or_else(|| {
+                ForensatorError::Validation(
+                    "Se requiere el identificador del dispositivo Android".to_string(),
+                )
+                .to_string()
             })?;
-
             let categories = vec!["sms", "contacts", "calls", "photos", "apps"];
-            mobile::extract_android_data(&dev_id, &output_dir, &categories)
-                .await
-                .map_err(|e| e.to_string())?
+            mobile::extract_android_data(
+                &device,
+                &resolved_output.display().to_string(),
+                &categories,
+            )
+            .await
         }
         "ios" => {
             let udid = device_id.ok_or_else(|| {
-                ForensatorError::Validation("UDID required for iOS extraction".to_string()).to_string()
+                ForensatorError::Validation("Se requiere el UDID del dispositivo iOS".to_string())
+                    .to_string()
             })?;
-
-            mobile::extract_ios_data(&udid, &output_dir)
-                .await
-                .map_err(|e| e.to_string())?
+            mobile::extract_ios_data(&udid, &resolved_output.display().to_string()).await
         }
-        _ => {
-            return Err(ForensatorError::Validation(format!("Unsupported device type: {}", device_type)).to_string());
+        other => {
+            return Err(ForensatorError::Validation(format!(
+                "Tipo de dispositivo no soportado: {other}"
+            ))
+            .to_string())
         }
     };
 
-    let completed_at = chrono::Utc::now().to_rfc3339();
-    let findings = serde_json::to_value(&result)
-        .map_err(|e| ForensatorError::Serialization(e).to_string())?;
+    let result = match result {
+        Ok(result) => result,
+        Err(error) => {
+            let message = error.to_string();
+            let _ = analysis::fail(&pool, &job.analysis_id, &message).await;
+            let _ = chain::record_evidence_event(
+                &pool,
+                &evidence.case_id,
+                &evidence_id,
+                None,
+                &context.user.id,
+                "ACQUISITION_FAILED",
+                Some(&message),
+                &job.operation_id,
+                None,
+            )
+            .await;
+            return Err(message);
+        }
+    };
 
-    sqlx::query(
-        "UPDATE analyses SET status = ?1, completed_at = ?2, findings_json = ?3 WHERE id = ?4"
-    )
-    .bind("completed")
-    .bind(&completed_at)
-    .bind(&findings.to_string())
-    .bind(&analysis_id)
-    .execute(&*pool)
-    .await
-    .map_err(|e| ForensatorError::Database(e).to_string())?;
+    let findings =
+        serde_json::to_value(&result).map_err(|e| ForensatorError::Serialization(e).to_string())?;
+    let message = format!(
+        "Extraccion movil completada. {} elementos mediante {}. Este metodo es una extraccion logica; no equivale a una adquisicion fisica completa.",
+        result.items_extracted, result.extraction_type
+    );
 
-    chain::record_custody_action(
-        &*pool,
+    analysis::complete(&pool, &job.analysis_id, &findings, &message).await?;
+    chain::record_evidence_event(
+        &pool,
+        &evidence.case_id,
         &evidence_id,
-        "analyzed",
-        &session.user_id,
         None,
-        Some(&format!(
-            "Mobile extraction completed. {} items extracted in categories: {:?}",
-            result.items_extracted, result.categories
-        )),
+        &context.user.id,
+        "ACQUISITION_COMPLETED",
+        Some(&message),
+        &job.operation_id,
+        Some(findings),
     )
     .await
     .map_err(|e| e.to_string())?;
 
     Ok(AnalysisResult {
-        analysis_id,
+        analysis_id: job.analysis_id,
         evidence_id,
         module: "mobile".to_string(),
         status: "completed".to_string(),
-        message: format!(
-            "Mobile extraction completed. {} items extracted via {}.",
-            result.items_extracted, result.extraction_type
-        ),
+        message,
     })
 }
 
@@ -117,11 +137,15 @@ pub async fn detect_mobile_devices(
     token: String,
     pool: tauri::State<'_, SqlitePool>,
 ) -> std::result::Result<Vec<mobile::MobileDevice>, String> {
-    security::validate_session(&*pool, &token).await?;
+    security::authorize_global_permission(&pool, &token, Permission::AnalyzeEvidence).await?;
 
     match device_type.as_str() {
-        "android" => mobile::detect_android_devices().await.map_err(|e| e.to_string()),
-        "ios" => mobile::detect_ios_devices().await.map_err(|e| e.to_string()),
-        _ => Err(format!("Unsupported device type: {}", device_type)),
+        "android" => mobile::detect_android_devices()
+            .await
+            .map_err(|e| e.to_string()),
+        "ios" => mobile::detect_ios_devices()
+            .await
+            .map_err(|e| e.to_string()),
+        other => Err(format!("Tipo de dispositivo no soportado: {other}")),
     }
 }
