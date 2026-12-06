@@ -1,0 +1,11 @@
+# cargo-audit policy
+#
+# RUSTSEC-2026-0459: C SQLite CVE in the bundled libsqlite3-sys used by sqlx
+# 0.9.1. Severity MEDIUM (6.8). There is no sqlx-compatible 0.39 release yet.
+# Mitigations: the database is local and not exposed to untrusted SQL; queries
+# are parameterized; the file is protected by OS permissions. This is tracked in
+# .factory/SECURITY_AUDIT.md (VULN-012) and must be revisited when sqlx updates.
+#
+# Do not add ignores for CRITICAL or HIGH findings.
+[advisories]
+ignore = ["RUSTSEC-2026-0459"]
