@@ -1,9 +1,14 @@
 export interface User {
   id: string;
   username: string;
-  full_name: string;
-  badge_number: string;
-  agency: string;
+  full_name: string | null;
+  badge_number: string | null;
+  agency: string | null;
+  created_at: string;
+  role: "ADMINISTRATOR" | "SUPERVISOR" | "EXAMINER" | "ANALYST" | "AUDITOR" | "READ_ONLY";
+  is_active: boolean;
+  must_change_password: boolean;
+  password_changed_at: string | null;
 }
 
 export interface LoginResponse {
@@ -11,18 +16,34 @@ export interface LoginResponse {
   token: string;
 }
 
+export interface BootstrapStatus {
+  bootstrap_required: boolean;
+  active_administrators: number;
+}
+
+export interface BootstrapRequest {
+  username: string;
+  password: string;
+  fullName: string;
+  badgeNumber?: string;
+  agency?: string;
+}
+
 export interface Case {
   id: string;
   case_number: string;
   title: string;
-  description: string;
+  description: string | null;
   examiner_id: string;
-  status: "open" | "in_progress" | "closed";
-  priority: "low" | "medium" | "high" | "critical";
+  status: "open" | "in_progress" | "closed" | "archived";
+  priority: "low" | "medium" | "high" | "critical" | null;
   created_at: string;
   updated_at: string;
   closed_at: string | null;
-  evidence_count?: number;
+  deleted_at: string | null;
+  legal_hold: boolean;
+  archived_at: string | null;
+  created_by: string | null;
 }
 
 export interface NewCase {
@@ -36,15 +57,25 @@ export interface Evidence {
   id: string;
   case_id: string;
   item_number: string;
-  description: string;
-  source_type: "disk" | "mobile" | "memory" | "network" | "firmware";
-  source_path: string;
-  acquisition_method: string;
-  sha256_hash: string;
-  md5_hash: string;
-  size_bytes: number;
+  description: string | null;
+  source_type: "disk" | "mobile" | "memory" | "network" | "firmware" | "file" | "other";
+  source_path: string | null;
+  acquisition_method: string | null;
+  sha256_hash: string | null;
+  sha512_hash: string | null;
+  md5_hash: string | null;
+  size_bytes: number | null;
   acquired_at: string;
   acquired_by: string;
+  status: string;
+  verification_status: "VERIFIED" | "UNVERIFIED" | "FAILED" | string;
+  storage_path: string | null;
+  is_working_copy: boolean;
+  parent_evidence_id: string | null;
+  deleted_at: string | null;
+  legal_hold: boolean;
+  updated_at: string | null;
+  operation_id: string | null;
 }
 
 export interface Analysis {
@@ -56,6 +87,8 @@ export interface Analysis {
   completed_at: string | null;
   findings_json: string | null;
   report_excerpt: string | null;
+  error_message: string | null;
+  operation_id: string | null;
 }
 
 export interface CustodyRecord {
@@ -80,6 +113,11 @@ export interface Report {
   html_path: string | null;
   generated_at: string;
   generated_by: string;
+  manifest_path: string | null;
+  report_hash: string | null;
+  manifest_hash: string | null;
+  status: "DRAFT" | "FINAL" | string;
+  report_version: string;
 }
 
 export interface AnalysisResult {
@@ -90,11 +128,21 @@ export interface AnalysisResult {
   message: string;
 }
 
+export interface EvidenceVerification {
+  evidence_id: string;
+  status: "VERIFIED" | "FAILED" | "UNVERIFIED" | string;
+  expected_sha256: string | null;
+  actual_sha256: string | null;
+  checked_at: string;
+  error: string | null;
+}
+
 export interface MobileDevice {
+  id: string;
   name: string;
-  type: "android" | "ios";
-  serial: string;
-  state: string;
+  device_type: string;
+  os_version: string | null;
+  serial: string | null;
 }
 
 export interface DashboardStats {
@@ -131,7 +179,14 @@ export interface AppSettings {
   };
 }
 
-export type USBDeviceType = "mass_storage" | "mobile" | "sim_reader" | "card_reader" | "webcam" | "keyboard" | "unknown";
+export type USBDeviceType =
+  | "mass_storage"
+  | "mobile"
+  | "sim_reader"
+  | "card_reader"
+  | "webcam"
+  | "keyboard"
+  | "unknown";
 
 export interface USBDevice {
   id: string;
@@ -142,91 +197,43 @@ export interface USBDevice {
   serial_number: string;
   capacity_bytes: number;
   mount_point: string | null;
+  device_path: string;
   is_writable: boolean;
   connected_at: string;
 }
 
-export type DiskImagingFormat = "raw" | "e01" | "aff4" | "raw_split";
-export type DiskImagingCompression = "none" | "gzip" | "bzip2" | "lz4" | "zstd";
-export type DiskImagingState = "idle" | "configuring" | "imaging" | "verifying" | "completed" | "failed";
-
-export interface DiskImagingConfig {
-  source_device: string;
-  dest_path: string;
-  format: DiskImagingFormat;
-  compression: DiskImagingCompression;
-  verify_hashes: boolean;
-  block_size: number;
-}
+export type DiskImagingFormat = "raw" | "e01" | "aff4";
 
 export interface DiskImagingProgress {
-  state: DiskImagingState;
+  state: "imaging" | "completed" | "failed";
+  percent: number;
   bytes_processed: number;
-  total_bytes: number;
-  percentage: number;
-  speed_mbps: number;
-  eta_seconds: number;
-  current_phase: "imaging" | "verifying" | "idle";
-  source_hash_sha256: string | null;
-  source_hash_md5: string | null;
-  dest_hash_sha256: string | null;
-  dest_hash_md5: string | null;
-  hashes_match: boolean | null;
-  log_entries: string[];
-  error_message: string | null;
-}
-
-export interface SleuthKitFilesystemInfo {
-  fs_type: string;
-  block_size: number;
-  block_count: number;
-  root_inode: number;
-  first_inode: number;
-  last_inode: number;
-  inode_count: number;
-  journal_inode: number | null;
-  volume_name: string;
-  volume_serial: string;
+  total_bytes: number | null;
+  message: string;
+  error: string | null;
 }
 
 export interface SleuthKitFileEntry {
   inode: number;
   name: string;
-  full_path: string;
-  type: "file" | "directory" | "link" | "special";
-  size_bytes: number;
-  mtime: string | null;
-  atime: string | null;
-  ctime: string | null;
-  crtime: string | null;
-  is_allocated: boolean;
+  path: string;
+  size: number;
+  mtime: string;
+  atime: string;
+  ctime: string;
+  crtime: string;
   is_deleted: boolean;
   sha256: string | null;
-  md5: string | null;
-  permissions: string;
-  uid: number;
-  gid: number;
-  children?: SleuthKitFileEntry[];
 }
 
 export interface SleuthKitTimelineEvent {
   timestamp: string;
-  type: "MACB" | "M" | "A" | "C" | "B";
+  mtime: boolean;
+  atime: boolean;
+  ctime: boolean;
+  crtime: boolean;
+  file_name: string;
   inode: number;
-  file_path: string;
-  file_size: number;
-  is_deleted: boolean;
-  metadata: string;
-}
-
-export interface SleuthKitAnalysisResult {
-  filesystem_info: SleuthKitFilesystemInfo | null;
-  file_tree: SleuthKitFileEntry[];
-  timeline: SleuthKitTimelineEvent[];
-  deleted_files: SleuthKitFileEntry[];
-  total_files: number;
-  total_deleted: number;
-  total_size_bytes: number;
 }
 
 export type ExtractionCategory =
@@ -247,40 +254,7 @@ export interface ExtractionTechnique {
   category: ExtractionCategory;
   description: string;
   tool_name: string;
-  parameters: ExtractionParameter[];
-  is_available: boolean;
-}
-
-export interface ExtractionParameter {
-  name: string;
-  label: string;
-  type: "text" | "number" | "select" | "checkbox" | "filepath";
-  default_value: string | number | boolean;
-  options?: string[];
-  required: boolean;
-}
-
-export interface ExtractionJob {
-  id: string;
-  technique_id: string;
-  technique_name: string;
-  category: ExtractionCategory;
-  status: "pending" | "running" | "completed" | "failed" | "cancelled";
-  progress_percentage: number;
-  started_at: string | null;
-  completed_at: string | null;
-  log_entries: string[];
-  results: ExtractionResult | null;
-  error_message: string | null;
-  evidence_id: string;
-}
-
-export interface ExtractionResult {
-  summary: string;
-  findings_count: number;
-  output_files: string[];
-  artifacts_found: number;
-  export_formats: string[];
+  required_inputs: string[];
 }
 
 export interface ForensicAlert {
@@ -303,23 +277,4 @@ export interface DashboardMetrics {
   evidences_processed: number;
   pending_evidences: number;
   critical_alerts: number;
-}
-
-export interface ActivityDataPoint {
-  name: string;
-  casos: number;
-  analisis: number;
-  extracciones: number;
-}
-
-export interface EvidenceTypeDistribution {
-  type: string;
-  count: number;
-  color: string;
-}
-
-export interface TechniqueUsage {
-  name: string;
-  count: number;
-  category: ExtractionCategory;
 }
