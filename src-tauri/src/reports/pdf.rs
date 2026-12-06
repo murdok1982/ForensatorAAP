@@ -1,410 +1,303 @@
-use printpdf::*;
+//! Minimal, dependency-free PDF writer for forensic reports.
+//!
+//! The previous implementation used `printpdf`, which pulled `lopdf` and
+//! `quick-xml` versions with published vulnerabilities. Report PDFs only need
+//! paginated text, so this module emits a small PDF 1.4 document directly.
+//! No external process, font file or network access is involved.
+
+use std::io::Write;
+
 use serde_json::Value;
-use std::fs::File;
-use std::io::BufWriter;
 
 use crate::error::{ForensatorError, Result};
 
-const PAGE_WIDTH: f32 = 210.0;
-const PAGE_HEIGHT: f32 = 297.0;
-const MARGIN_LEFT: f32 = 20.0;
-const MARGIN_RIGHT: f32 = 20.0;
-const USABLE_WIDTH: f32 = PAGE_WIDTH - MARGIN_LEFT - MARGIN_RIGHT;
-const MIN_Y: f32 = 20.0;
-const HEADER_HEIGHT: f32 = 8.0;
-const ROW_HEIGHT: f32 = 6.0;
+const PAGE_WIDTH: f32 = 595.0;
+const PAGE_HEIGHT: f32 = 842.0;
+const MARGIN_LEFT: f32 = 50.0;
+const START_Y: f32 = 800.0;
+const LINE_HEIGHT: f32 = 14.0;
+const LINES_PER_PAGE: usize = 54;
 
 pub async fn generate_pdf_report(template_data: &Value, output_path: &str) -> Result<String> {
-    let (doc, page1, layer1) = PdfDocument::new(
-        "ForensatorAAP Forensic Report",
-        Mm(PAGE_WIDTH),
-        Mm(PAGE_HEIGHT),
-        "Layer 1",
-    );
-
-    let mut current_layer = doc.get_page(page1).get_layer(layer1);
-    let font = doc
-        .add_builtin_font(BuiltinFont::Helvetica)
-        .map_err(|e| ForensatorError::Report(format!("Font error: {}", e)))?;
-    let font_bold = doc
-        .add_builtin_font(BuiltinFont::HelveticaBold)
-        .map_err(|e| ForensatorError::Report(format!("Font error: {}", e)))?;
-
-    let mut y_pos: f32 = 280.0;
-
-    let title = template_data["title"].as_str().unwrap_or("Informe Forense");
-    let case_number = template_data["case_number"].as_str().unwrap_or("N/A");
-    let examiner = template_data["examiner_name"].as_str().unwrap_or("N/A");
-    let report_date = template_data["report_date"].as_str().unwrap_or("N/A");
-
-    current_layer.set_fill_color(Color::Rgb(Rgb::new(0.1, 0.14, 0.49, None)));
-    current_layer.use_text(title, 22.0, Mm(MARGIN_LEFT), Mm(y_pos), &font_bold);
-    y_pos -= 15.0;
-
-    current_layer.use_text(
-        "Informe Tecnico Forense Digital",
-        14.0,
-        Mm(MARGIN_LEFT),
-        Mm(y_pos),
-        &font,
-    );
-    y_pos -= 20.0;
-
-    let line = Line {
-        points: vec![
-            (Point::new(Mm(MARGIN_LEFT), Mm(y_pos)), false),
-            (Point::new(Mm(PAGE_WIDTH - MARGIN_RIGHT), Mm(y_pos)), false),
-        ],
-        is_closed: false,
-    };
-    current_layer.set_outline_color(Color::Rgb(Rgb::new(0.1, 0.14, 0.49, None)));
-    current_layer.set_outline_thickness(10.0);
-    current_layer.add_line(line);
-    y_pos -= 15.0;
-
-    current_layer.set_fill_color(Color::Rgb(Rgb::new(0.0, 0.0, 0.0, None)));
-    let info_lines = [
-        format!("Numero de Caso: {}", case_number),
-        format!("Examinador: {}", examiner),
-        format!("Fecha del Informe: {}", report_date),
-    ];
-
-    for info_line in &info_lines {
-        current_layer.use_text(info_line, 11.0, Mm(MARGIN_LEFT), Mm(y_pos), &font);
-        y_pos -= 8.0;
-    }
-
-    y_pos -= 10.0;
-    y_pos = ensure_space(&doc, &mut current_layer, &font, y_pos, 30.0);
-    current_layer.set_fill_color(Color::Rgb(Rgb::new(0.1, 0.14, 0.49, None)));
-    current_layer.use_text(
-        "1. Resumen Ejecutivo",
-        14.0,
-        Mm(MARGIN_LEFT),
-        Mm(y_pos),
-        &font_bold,
-    );
-    y_pos -= 10.0;
-
-    current_layer.set_fill_color(Color::Rgb(Rgb::new(0.0, 0.0, 0.0, None)));
-    let summary = template_data["executive_summary"]
-        .as_str()
-        .unwrap_or("Sin resumen disponible.");
-
-    for text_line in wrap_text(summary, 80) {
-        y_pos = ensure_space(&doc, &mut current_layer, &font, y_pos, 6.0);
-        current_layer.use_text(&text_line, 10.0, Mm(MARGIN_LEFT), Mm(y_pos), &font);
-        y_pos -= 6.0;
-    }
-
-    y_pos -= 10.0;
-    y_pos = ensure_space(&doc, &mut current_layer, &font, y_pos, 30.0);
-    current_layer.set_fill_color(Color::Rgb(Rgb::new(0.1, 0.14, 0.49, None)));
-    current_layer.use_text(
-        "2. Evidencias",
-        14.0,
-        Mm(MARGIN_LEFT),
-        Mm(y_pos),
-        &font_bold,
-    );
-    y_pos -= 10.0;
-
-    if let Some(evidences) = template_data["evidences"].as_array() {
-        if !evidences.is_empty() {
-            let ev_col_widths: [f32; 5] = [12.0, 25.0, 55.0, 55.0, 23.0];
-            let ev_headers = ["Item", "Tipo", "Descripcion", "Hash SHA-256", "Tamano"];
-
-            y_pos = ensure_space(
-                &doc,
-                &mut current_layer,
-                &font,
-                y_pos,
-                HEADER_HEIGHT + ROW_HEIGHT + 5.0,
-            );
-            y_pos = draw_table_header(
-                &mut current_layer,
-                &font_bold,
-                y_pos,
-                &ev_headers,
-                &ev_col_widths,
-            );
-
-            for (i, ev) in evidences.iter().enumerate() {
-                let item_num = format!("{}", i + 1);
-                let src_type = ev["source_type"].as_str().unwrap_or("N/A").to_string();
-                let desc = ev["description"]
-                    .as_str()
-                    .unwrap_or("Sin descripcion")
-                    .to_string();
-                let sha = ev["sha256_hash"].as_str().unwrap_or("N/A").to_string();
-                let size = format_size(ev["size_bytes"].as_i64());
-
-                let row_data = [item_num, src_type, desc, sha, size];
-                y_pos = ensure_space(&doc, &mut current_layer, &font, y_pos, ROW_HEIGHT + 2.0);
-                y_pos = draw_table_row(
-                    &mut current_layer,
-                    &font,
-                    y_pos,
-                    &row_data,
-                    &ev_col_widths,
-                    i % 2 == 0,
-                );
-            }
-        }
-    }
-
-    y_pos -= 10.0;
-    y_pos = ensure_space(&doc, &mut current_layer, &font, y_pos, 30.0);
-    current_layer.set_fill_color(Color::Rgb(Rgb::new(0.1, 0.14, 0.49, None)));
-    current_layer.use_text(
-        "3. Analisis y Hallazgos",
-        14.0,
-        Mm(MARGIN_LEFT),
-        Mm(y_pos),
-        &font_bold,
-    );
-    y_pos -= 10.0;
-
-    if let Some(analyses) = template_data["analyses"].as_array() {
-        if !analyses.is_empty() {
-            let an_col_widths: [f32; 3] = [35.0, 25.0, 110.0];
-            let an_headers = ["Modulo", "Severidad", "Hallazgo"];
-
-            y_pos = ensure_space(
-                &doc,
-                &mut current_layer,
-                &font,
-                y_pos,
-                HEADER_HEIGHT + ROW_HEIGHT + 5.0,
-            );
-            y_pos = draw_table_header(
-                &mut current_layer,
-                &font_bold,
-                y_pos,
-                &an_headers,
-                &an_col_widths,
-            );
-
-            for (i, an) in analyses.iter().enumerate() {
-                let module = an["module"].as_str().unwrap_or("N/A").to_string();
-                let severity = severity_label(an["status"].as_str().unwrap_or("N/A"));
-                let excerpt = an["report_excerpt"]
-                    .as_str()
-                    .unwrap_or("Sin hallazgos.")
-                    .to_string();
-                let excerpt_truncated = if excerpt.len() > 120 {
-                    format!("{}...", &excerpt[..117])
-                } else {
-                    excerpt
-                };
-
-                let row_data = [module, severity, excerpt_truncated];
-                y_pos = ensure_space(&doc, &mut current_layer, &font, y_pos, ROW_HEIGHT + 2.0);
-                y_pos = draw_table_row(
-                    &mut current_layer,
-                    &font,
-                    y_pos,
-                    &row_data,
-                    &an_col_widths,
-                    i % 2 == 0,
-                );
-            }
-        }
-    }
-
-    y_pos -= 10.0;
-    y_pos = ensure_space(&doc, &mut current_layer, &font, y_pos, 30.0);
-    current_layer.set_fill_color(Color::Rgb(Rgb::new(0.1, 0.14, 0.49, None)));
-    current_layer.use_text(
-        "4. Conclusiones",
-        14.0,
-        Mm(MARGIN_LEFT),
-        Mm(y_pos),
-        &font_bold,
-    );
-    y_pos -= 10.0;
-
-    current_layer.set_fill_color(Color::Rgb(Rgb::new(0.0, 0.0, 0.0, None)));
-    let conclusions = template_data["conclusions"]
-        .as_str()
-        .unwrap_or("Sin conclusiones.");
-
-    for text_line in wrap_text(conclusions, 80) {
-        y_pos = ensure_space(&doc, &mut current_layer, &font, y_pos, 6.0);
-        current_layer.use_text(&text_line, 10.0, Mm(MARGIN_LEFT), Mm(y_pos), &font);
-        y_pos -= 6.0;
-    }
-
-    y_pos -= 15.0;
-    y_pos = ensure_space(&doc, &mut current_layer, &font, y_pos, 20.0);
-    let report_version = template_data["report_version"].as_str().unwrap_or("1.0");
-    let report_status = template_data["report_status"].as_str().unwrap_or("DRAFT");
-    current_layer.set_fill_color(Color::Rgb(Rgb::new(0.3, 0.3, 0.3, None)));
-    current_layer.use_text(
-        format!("Version {report_version} | Estado {report_status}"),
-        9.0,
-        Mm(MARGIN_LEFT),
-        Mm(y_pos),
-        &font,
-    );
-    y_pos -= 6.0;
-    current_layer.use_text(
-        "La integridad se verifica con el manifiesto separado.",
-        7.0,
-        Mm(MARGIN_LEFT),
-        Mm(y_pos),
-        &font,
-    );
-
-    draw_footer(&current_layer, &font);
-
-    let file = File::create(output_path)
-        .map_err(|e| ForensatorError::Report(format!("Failed to create PDF file: {}", e)))?;
-    let mut writer = BufWriter::new(file);
-
-    doc.save(&mut writer)
-        .map_err(|e| ForensatorError::Report(format!("PDF save error: {}", e)))?;
-
+    let lines = build_lines(template_data);
+    let bytes = render_pdf(&lines)?;
+    let mut file = std::fs::File::create(output_path)
+        .map_err(|e| ForensatorError::Report(format!("No se pudo crear el PDF: {e}")))?;
+    file.write_all(&bytes)
+        .map_err(|e| ForensatorError::Report(format!("No se pudo escribir el PDF: {e}")))?;
+    file.sync_all()
+        .map_err(|e| ForensatorError::Report(format!("No se pudo sincronizar el PDF: {e}")))?;
     Ok(output_path.to_string())
 }
 
-fn ensure_space(
-    doc: &PdfDocumentReference,
-    current_layer: &mut PdfLayerReference,
-    font: &IndirectFontRef,
-    y_pos: f32,
-    needed: f32,
-) -> f32 {
-    if y_pos - needed < MIN_Y {
-        let (new_page, new_layer_idx) = doc.add_page(Mm(PAGE_WIDTH), Mm(PAGE_HEIGHT), "Layer 1");
-        *current_layer = doc.get_page(new_page).get_layer(new_layer_idx);
-        draw_footer(current_layer, font);
-        PAGE_HEIGHT - 20.0
-    } else {
-        y_pos
-    }
+fn text(value: &Value, key: &str, fallback: &str) -> String {
+    value
+        .get(key)
+        .and_then(|item| item.as_str())
+        .unwrap_or(fallback)
+        .to_string()
 }
 
-fn draw_footer(layer: &PdfLayerReference, font: &IndirectFontRef) {
-    layer.set_fill_color(Color::Rgb(Rgb::new(0.5, 0.5, 0.5, None)));
-    layer.use_text(
-        "Generado por ForensatorAAP - Plataforma de Forense Digital",
-        7.0,
-        Mm(MARGIN_LEFT),
-        Mm(10.0),
-        font,
-    );
-}
-
-fn draw_table_header(
-    layer: &mut PdfLayerReference,
-    font: &IndirectFontRef,
-    y_pos: f32,
-    headers: &[&str],
-    col_widths: &[f32],
-) -> f32 {
-    layer.set_fill_color(Color::Rgb(Rgb::new(0.1, 0.14, 0.49, None)));
-    let header_rect = Rect::new(
-        Mm(MARGIN_LEFT),
-        Mm(y_pos - HEADER_HEIGHT),
-        Mm(USABLE_WIDTH),
-        Mm(HEADER_HEIGHT),
-    );
-    layer.add_rect(header_rect);
-
-    layer.set_fill_color(Color::Rgb(Rgb::new(1.0, 1.0, 1.0, None)));
-    let mut x: f32 = MARGIN_LEFT + 2.0;
-    for (i, header) in headers.iter().enumerate() {
-        layer.use_text(*header, 8.0, Mm(x), Mm(y_pos - 2.0), font);
-        x += col_widths[i];
-    }
-
-    layer.set_fill_color(Color::Rgb(Rgb::new(1.0, 1.0, 1.0, None)));
-    layer.set_fill_color(Color::Rgb(Rgb::new(0.0, 0.0, 0.0, None)));
-
-    y_pos - HEADER_HEIGHT
-}
-
-fn draw_table_row(
-    layer: &mut PdfLayerReference,
-    font: &IndirectFontRef,
-    y_pos: f32,
-    data: &[String],
-    col_widths: &[f32],
-    alternate: bool,
-) -> f32 {
-    if alternate {
-        layer.set_fill_color(Color::Rgb(Rgb::new(0.95, 0.95, 0.98, None)));
-        let row_rect = Rect::new(
-            Mm(MARGIN_LEFT),
-            Mm(y_pos - ROW_HEIGHT),
-            Mm(USABLE_WIDTH),
-            Mm(ROW_HEIGHT),
-        );
-        layer.add_rect(row_rect);
-    }
-
-    layer.set_fill_color(Color::Rgb(Rgb::new(0.0, 0.0, 0.0, None)));
-    let mut x: f32 = MARGIN_LEFT + 2.0;
-    for (i, cell) in data.iter().enumerate() {
-        let max_chars = ((col_widths[i] - 4.0) / 1.8) as usize;
-        let display_text = if cell.len() > max_chars {
-            format!("{}...", &cell[..max_chars.saturating_sub(3)])
-        } else {
-            cell.clone()
-        };
-        layer.use_text(&display_text, 7.0, Mm(x), Mm(y_pos - 1.5), font);
-        x += col_widths[i];
-    }
-
-    y_pos - ROW_HEIGHT
-}
-
-fn format_size(size_bytes: Option<i64>) -> String {
-    match size_bytes {
-        Some(bytes) if bytes >= 1_073_741_824 => {
-            format!("{:.2} GB", bytes as f64 / 1_073_741_824.0)
-        }
-        Some(bytes) if bytes >= 1_048_576 => format!("{:.2} MB", bytes as f64 / 1_048_576.0),
-        Some(bytes) if bytes >= 1024 => format!("{:.2} KB", bytes as f64 / 1024.0),
-        Some(bytes) => format!("{} B", bytes),
-        None => "N/A".to_string(),
-    }
-}
-
-fn severity_label(status: &str) -> String {
-    match status {
-        "completed" => "Info".to_string(),
-        "failed" => "Error".to_string(),
-        "pending" => "Pendiente".to_string(),
-        "running" => "En progreso".to_string(),
-        other => other.to_string(),
-    }
-}
-
-fn wrap_text(text: &str, max_chars: usize) -> Vec<String> {
+fn build_lines(data: &Value) -> Vec<String> {
     let mut lines = Vec::new();
-    let mut current_line = String::new();
+    lines.push("INFORME FORENSE DIGITAL".to_string());
+    lines.push(String::new());
+    lines.push(format!("Caso: {}", text(data, "case_number", "N/A")));
+    lines.push(format!("Titulo: {}", text(data, "title", "N/A")));
+    lines.push(format!(
+        "Examinador: {}",
+        text(data, "examiner_name", "N/A")
+    ));
+    lines.push(format!("Agencia: {}", text(data, "agency", "N/A")));
+    lines.push(format!(
+        "Fecha de creacion: {}",
+        text(data, "created_at", "N/A")
+    ));
+    lines.push(format!(
+        "Fecha del informe: {}",
+        text(data, "report_date", "N/A")
+    ));
+    lines.push(format!("Estado del caso: {}", text(data, "status", "N/A")));
+    lines.push(format!(
+        "Estado del documento: {}",
+        text(data, "report_status", "DRAFT")
+    ));
+    lines.push(format!("Version: {}", text(data, "report_version", "1.0")));
+    lines.push(String::new());
 
-    for word in text.split_whitespace() {
-        if current_line.len() + word.len() + 1 > max_chars {
-            lines.push(current_line.clone());
-            current_line = word.to_string();
-        } else {
-            if !current_line.is_empty() {
-                current_line.push(' ');
+    lines.push("1. RESUMEN".to_string());
+    for line in wrap(&text(data, "executive_summary", "Sin resumen."), 92) {
+        lines.push(line);
+    }
+    lines.push(String::new());
+
+    lines.push("2. EVIDENCIAS".to_string());
+    if let Some(evidences) = data.get("evidences").and_then(|value| value.as_array()) {
+        for evidence in evidences {
+            let item = text(evidence, "item_number", "ITEM");
+            let description = text(evidence, "description", "sin descripcion");
+            let status = text(evidence, "verification_status", "UNVERIFIED");
+            lines.push(format!(
+                "{} | {} | verificacion: {}",
+                item, description, status
+            ));
+            if let Some(hash) = evidence.get("sha256_hash").and_then(|value| value.as_str()) {
+                lines.push(format!("  SHA-256: {hash}"));
             }
-            current_line.push_str(word);
+        }
+    } else {
+        lines.push("Sin evidencias registradas.".to_string());
+    }
+    lines.push(String::new());
+
+    lines.push("3. CADENA DE CUSTODIA".to_string());
+    if let Some(records) = data
+        .get("custody_records")
+        .and_then(|value| value.as_array())
+    {
+        for record in records.iter().take(80) {
+            lines.push(format!(
+                "{} | {} | {}",
+                text(record, "timestamp", "N/A"),
+                text(record, "action", "N/A"),
+                text(record, "actor_id", "N/A")
+            ));
+        }
+    } else {
+        lines.push("Sin eventos de custodia.".to_string());
+    }
+    lines.push(String::new());
+
+    lines.push("4. ANALISIS".to_string());
+    if let Some(analyses) = data.get("analyses").and_then(|value| value.as_array()) {
+        for analysis in analyses {
+            lines.push(format!(
+                "{} | {} | {}",
+                text(analysis, "module", "N/A"),
+                text(analysis, "status", "N/A"),
+                text(analysis, "report_excerpt", "")
+            ));
+        }
+    } else {
+        lines.push("Sin analisis registrados.".to_string());
+    }
+    lines.push(String::new());
+
+    lines.push("5. CONCLUSIONES".to_string());
+    for line in wrap(&text(data, "conclusions", "Sin conclusiones."), 92) {
+        lines.push(line);
+    }
+    lines.push(String::new());
+
+    lines.push("6. LIMITACIONES".to_string());
+    for line in wrap(
+        &text(data, "limitations", "Sin limitaciones declaradas."),
+        92,
+    ) {
+        lines.push(line);
+    }
+    lines.push(String::new());
+    lines.push(
+        "La integridad de este documento se verifica con el manifiesto separado.".to_string(),
+    );
+    lines
+}
+
+fn wrap(text: &str, width: usize) -> Vec<String> {
+    let mut result = Vec::new();
+    for paragraph in text.lines() {
+        let mut current = String::new();
+        for word in paragraph.split_whitespace() {
+            if current.is_empty() {
+                current.push_str(word);
+            } else if current.chars().count() + 1 + word.chars().count() <= width {
+                current.push(' ');
+                current.push_str(word);
+            } else {
+                result.push(current);
+                current = word.to_string();
+            }
+        }
+        if !current.is_empty() {
+            result.push(current);
         }
     }
+    if result.is_empty() {
+        result.push(String::new());
+    }
+    result
+}
 
-    if !current_line.is_empty() {
-        lines.push(current_line);
+fn render_pdf(lines: &[String]) -> Result<Vec<u8>> {
+    let pages: Vec<&[String]> = if lines.is_empty() {
+        vec![&[]]
+    } else {
+        lines.chunks(LINES_PER_PAGE).collect()
+    };
+
+    // Object layout: 1 catalog, 2 pages, 3 font, then page/content pairs.
+    let mut objects: Vec<Vec<u8>> = vec![Vec::new(); 3 + pages.len() * 2];
+
+    let mut kids = String::new();
+    for (index, _) in pages.iter().enumerate() {
+        let page_object = 4 + index * 2;
+        kids.push_str(&format!("{page_object} 0 R "));
     }
 
-    if lines.is_empty() {
-        lines.push(String::new());
+    objects[0] = b"<< /Type /Catalog /Pages 2 0 R >>".to_vec();
+    objects[1] = format!(
+        "<< /Type /Pages /Kids [{}] /Count {} >>",
+        kids.trim_end(),
+        pages.len()
+    )
+    .into_bytes();
+    objects[2] =
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+            .to_vec();
+
+    for (index, page_lines) in pages.iter().enumerate() {
+        let content_object = 5 + index * 2;
+        let page_object = 4 + index * 2;
+
+        let mut content = String::new();
+        content.push_str("BT\n/F1 10 Tf\n");
+        content.push_str(&format!(
+            "1 0 0 1 {MARGIN_LEFT} {START_Y} Tm\n{LINE_HEIGHT} TL\n"
+        ));
+        for line in page_lines.iter() {
+            content.push('(');
+            content.push_str(&escape_pdf_text(line));
+            content.push_str(") Tj\nT*\n");
+        }
+        content.push_str("ET\n");
+        let content_bytes = content.into_bytes();
+
+        objects[page_object - 1] = format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {PAGE_WIDTH} {PAGE_HEIGHT}] /Resources << /Font << /F1 3 0 R >> >> /Contents {content_object} 0 R >>"
+        )
+        .into_bytes();
+        let mut stream = format!("<< /Length {} >>\nstream\n", content_bytes.len()).into_bytes();
+        stream.extend_from_slice(&content_bytes);
+        stream.extend_from_slice(b"endstream");
+        objects[content_object - 1] = stream;
     }
 
-    lines
+    let mut output: Vec<u8> = Vec::new();
+    output.extend_from_slice(b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
+    let mut offsets = Vec::with_capacity(objects.len() + 1);
+    offsets.push(0usize);
+    for (index, object) in objects.iter().enumerate() {
+        offsets.push(output.len());
+        output.extend_from_slice(format!("{} 0 obj\n", index + 1).as_bytes());
+        output.extend_from_slice(object);
+        output.extend_from_slice(b"\nendobj\n");
+    }
+
+    let xref_offset = output.len();
+    output.extend_from_slice(format!("xref\n0 {}\n", objects.len() + 1).as_bytes());
+    output.extend_from_slice(b"0000000000 65535 f \n");
+    for offset in offsets.iter().skip(1) {
+        output.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    output.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{}\n%%EOF\n",
+            objects.len() + 1,
+            xref_offset
+        )
+        .as_bytes(),
+    );
+    Ok(output)
+}
+
+fn escape_pdf_text(input: &str) -> String {
+    let mut output = String::with_capacity(input.len());
+    for character in input.chars() {
+        match character {
+            '\\' => output.push_str("\\\\"),
+            '(' => output.push_str("\\("),
+            ')' => output.push_str("\\)"),
+            '\r' => output.push(' '),
+            '\n' => output.push(' '),
+            c if (c as u32) <= 0xFF => output.push(c),
+            _ => output.push('?'),
+        }
+    }
+    output
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn pdf_contains_valid_structure() {
+        let data = json!({
+            "case_number": "CASE-1",
+            "title": "Caso de prueba",
+            "examiner_name": "Examiner",
+            "agency": "Lab",
+            "created_at": "2026-01-01",
+            "report_date": "2026-01-02",
+            "status": "open",
+            "report_status": "DRAFT",
+            "report_version": "1.0",
+            "executive_summary": "Resumen",
+            "conclusions": "Conclusion",
+            "limitations": "Limitacion",
+        });
+        let lines = build_lines(&data);
+        let bytes = render_pdf(&lines).unwrap();
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(text.starts_with("%PDF-1.4"));
+        assert!(text.contains("/Type /Catalog"));
+        assert!(text.contains("CASE-1"));
+        assert!(text.ends_with("%%EOF\n"));
+    }
+
+    #[test]
+    fn parentheses_are_escaped() {
+        assert_eq!(escape_pdf_text("a(b)c\\d"), "a\\(b\\)c\\\\d");
+    }
 }
