@@ -14,6 +14,9 @@ pub enum ForensatorError {
     #[error("Validation error: {0}")]
     Validation(String),
 
+    #[error("Permission denied: {0}")]
+    Permission(String),
+
     #[error("Forensic operation failed: {0}")]
     Forensic(String),
 
@@ -31,6 +34,9 @@ pub enum ForensatorError {
 
     #[error("External tool error: {0}")]
     ExternalTool(String),
+
+    #[error("Core integrity error: {0}")]
+    Core(#[from] forensator_core::CoreError),
 }
 
 impl From<ForensatorError> for String {
