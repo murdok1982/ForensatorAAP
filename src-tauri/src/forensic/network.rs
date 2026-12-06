@@ -164,9 +164,12 @@ fn parse_tshark_stats(output: &str) -> Result<TsharkStats> {
                 }
             }
             "tcp" => {
-                if trimmed.contains('|') && !trimmed.starts_with("TCP Conversations")
-                    && !trimmed.starts_with("Filter:") && !trimmed.is_empty()
-                    && !trimmed.starts_with('<') && !trimmed.starts_with("===")
+                if trimmed.contains('|')
+                    && !trimmed.starts_with("TCP Conversations")
+                    && !trimmed.starts_with("Filter:")
+                    && !trimmed.is_empty()
+                    && !trimmed.starts_with('<')
+                    && !trimmed.starts_with("===")
                 {
                     let parts: Vec<&str> = trimmed.split('|').collect();
                     if parts.len() >= 2 {
@@ -177,17 +180,19 @@ fn parse_tshark_stats(output: &str) -> Result<TsharkStats> {
                     }
                 }
             }
-            "udp" => {
-                if trimmed.contains('|') && !trimmed.starts_with("UDP Conversations")
-                    && !trimmed.starts_with("Filter:") && !trimmed.is_empty()
-                    && !trimmed.starts_with('<') && !trimmed.starts_with("===")
-                {
-                    let parts: Vec<&str> = trimmed.split('|').collect();
-                    if parts.len() >= 2 {
-                        let addr_part = parts[0].trim();
-                        if addr_part.contains(':') || addr_part.contains('.') {
-                            udp_conversations += 1;
-                        }
+            "udp"
+                if trimmed.contains('|')
+                    && !trimmed.starts_with("UDP Conversations")
+                    && !trimmed.starts_with("Filter:")
+                    && !trimmed.is_empty()
+                    && !trimmed.starts_with('<')
+                    && !trimmed.starts_with("===") =>
+            {
+                let parts: Vec<&str> = trimmed.split('|').collect();
+                if parts.len() >= 2 {
+                    let addr_part = parts[0].trim();
+                    if addr_part.contains(':') || addr_part.contains('.') {
+                        udp_conversations += 1;
                     }
                 }
             }
@@ -223,13 +228,11 @@ fn parse_io_stat_line(line: &str) -> Option<(usize, u64, Option<f64>)> {
     let stats_part = parts.get(2)?.trim();
 
     let duration = if time_range_part.contains("<>") {
-        let range = time_range_part.trim_start_matches('<').trim_end_matches('>');
+        let range = time_range_part
+            .trim_start_matches('<')
+            .trim_end_matches('>');
         let range = range.trim();
-        if let Some(dur) = parse_duration_from_range(range) {
-            Some(dur)
-        } else {
-            None
-        }
+        parse_duration_from_range(range)
     } else {
         None
     };
@@ -355,7 +358,11 @@ async fn extract_dns_queries(pcap_path: &str) -> Result<Vec<DnsQuery>> {
                 timestamp: fields[0].to_string(),
                 query: fields[1].to_string(),
                 query_type: fields[2].to_string(),
-                response: if fields[3].is_empty() { None } else { Some(fields[3].to_string()) },
+                response: if fields[3].is_empty() {
+                    None
+                } else {
+                    Some(fields[3].to_string())
+                },
                 src_ip: fields[4].to_string(),
             });
         }
