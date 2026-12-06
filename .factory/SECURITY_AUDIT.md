@@ -6,7 +6,7 @@
 - **Summary Counts:**
   - `CRITICAL`: 0 open (7 fixed)
   - `HIGH`: 0 open (5 fixed)
-  - `MEDIUM`: 3 open (dev tooling / residual)
+  - `MEDIUM`: 4 open (dev tooling / residual / bundled SQLite)
   - `LOW`: 2 open
 
 > **EXIT GATE RULE:** El proyecto NO puede darse por finalizado mientras exista
@@ -149,6 +149,17 @@
 - **Required Remediation:** apertura con `O_NOFOLLOW` y verificación `dev/ino` posterior.
 - **Verification Proof:** pendiente.
 
+### [VULN-012] SQLite embebido desactualizado (RUSTSEC-2026-0459)
+- **Severity:** `MEDIUM` (6.8)
+- **Category:** Vulnerable embedded dependency
+- **Location:** `libsqlite3-sys 0.30.1` vía `sqlx 0.9.1`
+- **Status:** `OPEN` con mitigación y advisory ignorado en `.cargo/audit.toml`
+- **Exploit Scenario:** SQL malicioso o datos manipulados podrían explotar un fallo
+  del motor SQLite embebido. La BD es local y las consultas están parametrizadas.
+- **Required Remediation:** actualizar cuando SQLx permita `libsqlite3-sys >= 0.39`.
+- **Verification Proof:** `cargo audit` sale con código 0 con una única exclusión
+  documentada; no hay CRITICAL/HIGH.
+
 ### [VULN-011] Recuperación de jobs tras reinicio
 - **Severity:** `LOW`
 - **Category:** Availability / state consistency
@@ -169,7 +180,7 @@
 | `cargo clippy -- -D warnings` | Rust | `0` | Sin warnings |
 | `cargo test` (core + backend) | Lógica y BD | `0` | 50 tests |
 | Búsqueda de secretos (`grep` patrones) | Repo | `0` | Sin claves; `.gitignore` cubre |
-| `cargo audit` | Rust deps | CI | Pendiente de ejecución local (CI lo ejecuta) |
+| `cargo audit` | Rust deps | `0` | 1 MEDIUM ignorado y documentado (VULN-012); 0 HIGH/CRITICAL |
 
 ---
 
