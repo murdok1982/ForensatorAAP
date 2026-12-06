@@ -43,7 +43,7 @@ Cambios:
 Verificación:
 
 - `cargo test core`: 45 OK.
-- `cargo test src-tauri --all-targets`: 5 OK.
+- `cargo test src-tauri --all-targets`: 7 OK (2 PDF + 5 integración).
 - `cargo clippy -D warnings`: OK.
 - `npm run lint`: OK.
 - `npm test`: 5 OK.
