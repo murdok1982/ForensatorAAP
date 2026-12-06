@@ -72,13 +72,18 @@ async fn migrations_enable_foreign_keys_and_disable_default_admin() {
         .unwrap();
     assert_eq!(fk.0, 1);
 
-    let (active, exists): (i64, i64) =
-        sqlx::query_as("SELECT is_active, COUNT(*) FROM users WHERE id = 'admin-001'")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+    let (active, exists, password_hash): (i64, i64, String) = sqlx::query_as(
+        "SELECT is_active, COUNT(*), COALESCE(MAX(password_hash), '') FROM users WHERE id = 'admin-001'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert_eq!(exists, 1);
     assert_eq!(active, 0, "the pre-seeded admin account must be disabled");
+    assert_ne!(
+        password_hash, "$2b$12$LJ3m4ys3Gl4kOzlGwPf5xeQMHSn8dURAKIcITPlPSWgFmOqfeATm",
+        "the known default verifier must be destroyed"
+    );
 
     // The append-only custody table must exist after migrations.
     let count: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM custody_events")
