@@ -1,65 +1,79 @@
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-import type { SleuthKitAnalysisResult, SleuthKitFileEntry, SleuthKitTimelineEvent } from "@/lib/types";
-import { cn, formatBytes, formatDate } from "@/lib/utils";
+import type {
+  Analysis,
+  AnalysisResult,
+  SleuthKitFileEntry,
+  SleuthKitTimelineEvent,
+} from "@/lib/types";
 import {
   Search,
   Play,
   Loader2,
-  CheckCircle,
   FileText,
   FolderTree,
   Clock,
-  Trash2,
-  Download,
-  ChevronRight,
-  ChevronDown,
-  File,
-  Folder,
   AlertTriangle,
-  Hash,
   Database,
+  RefreshCw,
 } from "lucide-react";
 import { useToast } from "@/components/ui/Toast";
 
-type AnalysisTab = "filesystem" | "filetree" | "timeline" | "deleted";
+interface Partition {
+  slot: number;
+  start_sector: number;
+  end_sector: number;
+  length_sectors: number;
+  description: string;
+}
 
-const tabConfig: { id: AnalysisTab; label: string; icon: typeof FileText }[] = [
-  { id: "filesystem", label: "Filesystem Info", icon: Database },
-  { id: "filetree", label: "Árbol de Archivos", icon: FolderTree },
-  { id: "timeline", label: "Timeline", icon: Clock },
-  { id: "deleted", label: "Archivos Eliminados", icon: Trash2 },
-];
+type Tab = "summary" | "files" | "timeline";
 
 export default function SleuthKitAnalysis() {
   const { addToast } = useToast();
-  const [imagePath, setImagePath] = useState("/forensics/images/evidence.raw");
-  const [options, setOptions] = useState({
-    fs_detect: true,
-    file_listing: true,
-    timeline: true,
-    deleted_recovery: true,
-    hash_calc: false,
-  });
-  const [activeTab, setActiveTab] = useState<AnalysisTab>("filesystem");
-  const [results, setResults] = useState<SleuthKitAnalysisResult | null>(null);
+  const [evidenceId, setEvidenceId] = useState("");
+  const [imagePath, setImagePath] = useState("");
+  const [offset, setOffset] = useState("0");
+  const [tab, setTab] = useState<Tab>("summary");
+  const [analysis, setAnalysis] = useState<Analysis | null>(null);
+  const [files, setFiles] = useState<SleuthKitFileEntry[]>([]);
+  const [timeline, setTimeline] = useState<SleuthKitTimelineEvent[]>([]);
 
-  const mutation = useMutation<SleuthKitAnalysisResult, Error>({
-    mutationFn: () => api.sleuthkit.fullAnalysis(imagePath, options),
-    onSuccess: (data: SleuthKitAnalysisResult) => {
-      setResults(data);
-      setActiveTab("filesystem");
-      addToast("success", "Análisis SleuthKit completado");
+  const analyze = useMutation<AnalysisResult, Error, void>({
+    mutationFn: () => api.sleuthkit.analyze(evidenceId.trim(), imagePath.trim()),
+    onSuccess: async (result) => {
+      addToast("success", result.message);
+      try {
+        setAnalysis(await api.sleuthkit.getAnalysis(result.analysis_id));
+      } catch (error) {
+        addToast("error", String(error));
+      }
     },
-    onError: (err: Error) => {
-      addToast("error", err.message);
-    },
+    onError: (error) => addToast("error", error.message),
   });
 
-  const handleExport = (format: string) => {
-    addToast("info", `Exportando resultados en formato ${format}...`);
-  };
+  const loadFiles = useMutation<SleuthKitFileEntry[], Error, void>({
+    mutationFn: () => api.sleuthkit.listFiles(imagePath.trim(), Number(offset) || 0, true),
+    onSuccess: (items) => {
+      setFiles(items);
+      setTab("files");
+    },
+    onError: (error) => addToast("error", error.message),
+  });
+
+  const loadTimeline = useMutation<SleuthKitTimelineEvent[], Error, void>({
+    mutationFn: () => api.sleuthkit.timeline(imagePath.trim(), Number(offset) || 0),
+    onSuccess: (items) => {
+      setTimeline(items);
+      setTab("timeline");
+    },
+    onError: (error) => addToast("error", error.message),
+  });
+
+  const findings = analysis?.findings_json ? JSON.parse(analysis.findings_json) : null;
+  const partitions: Partition[] = findings?.partitions ?? [];
+  const canRun = evidenceId.trim() !== "" && imagePath.trim() !== "" && !analyze.isPending;
 
   return (
     <div className="space-y-6">
@@ -68,351 +82,152 @@ export default function SleuthKitAnalysis() {
           <Search className="w-6 h-6 text-info" aria-hidden="true" />
         </div>
         <div>
-          <h1 className="text-heading font-bold">Análisis SleuthKit</h1>
+          <h1 className="text-heading font-bold">Análisis de filesystem</h1>
           <p className="text-body text-text-secondary">
-            Análisis forense de sistemas de archivos con The Sleuth Kit
+            The Sleuth Kit sobre la imagen indicada. Los conteos son salida del parser, no hallazgos confirmados.
           </p>
         </div>
       </div>
 
       <div className="grid grid-cols-3 gap-6">
-        <div className="card space-y-4">
-          <div className="flex items-center gap-2">
-            <Search className="w-4 h-4 text-text-muted" aria-hidden="true" />
-            <h2 className="text-small-heading font-semibold">Configuración</h2>
-          </div>
-
+        <div className="card space-y-3">
+          <h2 className="text-small-heading font-semibold">Configuración</h2>
           <div>
-            <label htmlFor="sk-image" className="block text-caption font-medium text-text-secondary mb-1">
-              Imagen forense
-            </label>
-            <input
-              id="sk-image"
-              type="text"
-              className="input-field w-full font-mono text-caption"
-              value={imagePath}
-              onChange={(e) => setImagePath(e.target.value)}
-              disabled={mutation.isPending}
-            />
+            <label htmlFor="sk-evidence" className="block text-caption font-medium text-text-secondary mb-1">ID de evidencia</label>
+            <input id="sk-evidence" className="input-field w-full font-mono text-caption" value={evidenceId} onChange={(event) => setEvidenceId(event.target.value)} placeholder="UUID" />
           </div>
-
           <div>
-            <label className="block text-caption font-medium text-text-secondary mb-2">Opciones de análisis</label>
-            <div className="space-y-2">
-              {([
-                { key: "fs_detect" as const, label: "Detección de filesystem" },
-                { key: "file_listing" as const, label: "Listado de archivos" },
-                { key: "timeline" as const, label: "Generación de timeline" },
-                { key: "deleted_recovery" as const, label: "Recuperación de eliminados" },
-                { key: "hash_calc" as const, label: "Cálculo de hashes" },
-              ]).map((opt) => (
-                <div key={opt.key} className="flex items-center gap-3">
-                  <input
-                    id={`sk-${opt.key}`}
-                    type="checkbox"
-                    checked={options[opt.key]}
-                    onChange={(e) => setOptions({ ...options, [opt.key]: e.target.checked })}
-                    disabled={mutation.isPending}
-                    className="w-4 h-4 rounded border-border accent-primary"
-                  />
-                  <label htmlFor={`sk-${opt.key}`} className="text-caption text-text-secondary cursor-pointer">
-                    {opt.label}
-                  </label>
-                </div>
-              ))}
-            </div>
+            <label htmlFor="sk-image" className="block text-caption font-medium text-text-secondary mb-1">Ruta absoluta de la imagen</label>
+            <input id="sk-image" className="input-field w-full font-mono text-caption" value={imagePath} onChange={(event) => setImagePath(event.target.value)} />
           </div>
-
-          <button
-            onClick={() => mutation.mutate()}
-            disabled={mutation.isPending || !imagePath}
-            className="btn-primary w-full flex items-center justify-center gap-2 disabled:opacity-50"
-          >
-            {mutation.isPending ? (
-              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-            ) : (
-              <Play className="w-4 h-4" aria-hidden="true" />
-            )}
-            {mutation.isPending ? "Analizando..." : "Iniciar Análisis"}
+          <div>
+            <label htmlFor="sk-offset" className="block text-caption font-medium text-text-secondary mb-1">Offset de partición (bytes)</label>
+            <input id="sk-offset" type="number" min="0" className="input-field w-full" value={offset} onChange={(event) => setOffset(event.target.value)} />
+          </div>
+          <button className="btn-primary w-full flex items-center justify-center gap-2" onClick={() => analyze.mutate()} disabled={!canRun}>
+            {analyze.isPending ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Play className="w-4 h-4" aria-hidden="true" />}
+            Analizar imagen
           </button>
+          <div className="grid grid-cols-2 gap-2">
+            <button className="btn-secondary flex items-center justify-center gap-1 text-caption" onClick={() => loadFiles.mutate()} disabled={!imagePath.trim()}>
+              <FolderTree className="w-3.5 h-3.5" aria-hidden="true" /> Archivos
+            </button>
+            <button className="btn-secondary flex items-center justify-center gap-1 text-caption" onClick={() => loadTimeline.mutate()} disabled={!imagePath.trim()}>
+              <Clock className="w-3.5 h-3.5" aria-hidden="true" /> Timeline
+            </button>
+          </div>
+        </div>
 
-          {results && (
-            <div className="space-y-2">
-              <label className="block text-caption font-medium text-text-secondary mb-1">Exportar resultados</label>
-              <div className="flex gap-2">
-                {["JSON", "CSV", "PDF"].map((fmt) => (
-                  <button
-                    key={fmt}
-                    onClick={() => handleExport(fmt.toLowerCase())}
-                    className="btn-secondary flex-1 flex items-center justify-center gap-1.5 text-caption"
-                  >
-                    <Download className="w-3 h-3" aria-hidden="true" />
-                    {fmt}
-                  </button>
-                ))}
+        <div className="card col-span-2 space-y-4">
+          <div className="flex gap-2 border-b border-border pb-2">
+            {([
+              { id: "summary" as Tab, label: "Resumen", icon: Database },
+              { id: "files" as Tab, label: `Archivos (${files.length})`, icon: FolderTree },
+              { id: "timeline" as Tab, label: `Timeline (${timeline.length})`, icon: Clock },
+            ]).map((item) => (
+              <button key={item.id} onClick={() => setTab(item.id)} className={`flex items-center gap-1 px-3 py-1.5 rounded-lg text-caption ${tab === item.id ? "bg-primary-muted text-primary" : "text-text-secondary hover:bg-elevated"}`}>
+                <item.icon className="w-3.5 h-3.5" aria-hidden="true" /> {item.label}
+              </button>
+            ))}
+            <button className="ml-auto text-caption text-text-muted flex items-center gap-1" onClick={() => setAnalysis(null)}>
+              <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" /> Limpiar
+            </button>
+          </div>
+
+          {tab === "summary" && (
+            !analysis ? (
+              <div className="text-caption text-text-muted py-12 text-center">
+                <FileText className="w-8 h-8 mx-auto mb-2 text-text-muted" aria-hidden="true" />
+                Ejecute un análisis para ver el estado registrado en la base de datos.
               </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="flex items-center gap-2 text-caption">
+                  <span className={`px-2 py-0.5 rounded ${analysis.status === "completed" ? "bg-success-muted text-success" : analysis.status === "failed" ? "bg-error-muted text-error" : "bg-warning-muted text-warning"}`}>
+                    {analysis.status}
+                  </span>
+                  <span className="text-text-muted font-mono">{analysis.id}</span>
+                </div>
+                {analysis.error_message && (
+                  <p className="text-caption text-error bg-error-muted rounded-lg p-2" role="alert">{analysis.error_message}</p>
+                )}
+                {partitions.length > 0 && (
+                  <table className="w-full text-caption">
+                    <thead>
+                      <tr className="text-text-secondary text-left">
+                        <th className="py-1">Slot</th>
+                        <th>Inicio (sector)</th>
+                        <th>Fin</th>
+                        <th>Descripción</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {partitions.map((partition) => (
+                        <tr key={partition.slot} className="border-t border-border">
+                          <td className="py-1">{partition.slot}</td>
+                          <td>{partition.start_sector}</td>
+                          <td>{partition.end_sector}</td>
+                          <td>{partition.description}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+                <pre className="text-caption text-text-muted bg-elevated rounded-lg p-2 overflow-auto max-h-60">{analysis.findings_json ?? "sin hallazgos"}</pre>
+              </div>
+            )
+          )}
+
+          {tab === "files" && (
+            <div className="overflow-auto max-h-96">
+              {files.length === 0 ? (
+                <p className="text-caption text-text-muted py-8 text-center">Sin archivos cargados.</p>
+              ) : (
+                <table className="w-full text-caption">
+                  <thead><tr className="text-text-secondary text-left"><th className="py-1">Inodo</th><th>Ruta</th><th>Tamaño</th><th>mtime</th></tr></thead>
+                  <tbody>
+                    {files.slice(0, 500).map((file) => (
+                      <tr key={`${file.inode}-${file.path}`} className="border-t border-border">
+                        <td className="py-1 font-mono">{file.inode}</td>
+                        <td className="truncate max-w-xs" title={file.path}>{file.path}</td>
+                        <td>{file.size}</td>
+                        <td>{file.mtime || "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
             </div>
           )}
-        </div>
 
-        <div className="col-span-2 space-y-4">
-          {mutation.isPending ? (
-            <div className="card flex flex-col items-center justify-center py-16">
-              <Loader2 className="w-10 h-10 text-info animate-spin mb-4" aria-hidden="true" />
-              <p className="text-body font-medium text-text-primary">Analizando imagen forense...</p>
-              <p className="text-caption text-text-secondary mt-1">SleuthKit está procesando el sistema de archivos</p>
-            </div>
-          ) : results ? (
-            <>
-              <div className="card">
-                <div className="flex items-center gap-4 mb-4">
-                  <div className="flex items-center gap-2 text-success">
-                    <CheckCircle className="w-5 h-5" aria-hidden="true" />
-                    <span className="text-body font-medium">Análisis completado</span>
-                  </div>
-                  <div className="flex items-center gap-3 ml-auto text-caption">
-                    <span className="text-text-muted">{results.total_files.toLocaleString()} archivos</span>
-                    <span className="text-text-muted">{formatBytes(results.total_size_bytes)}</span>
-                    {results.total_deleted > 0 && (
-                      <span className="text-warning flex items-center gap-1">
-                        <Trash2 className="w-3 h-3" aria-hidden="true" />
-                        {results.total_deleted} eliminados
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex border-b border-border">
-                  {tabConfig.map((tab) => (
-                    <button
-                      key={tab.id}
-                      onClick={() => setActiveTab(tab.id)}
-                      className={cn(
-                        "flex items-center gap-2 px-4 py-2.5 text-caption font-medium border-b-2 transition-colors -mb-px",
-                        activeTab === tab.id
-                          ? "border-primary text-primary"
-                          : "border-transparent text-text-muted hover:text-text-secondary"
-                      )}
-                    >
-                      <tab.icon className="w-3.5 h-3.5" aria-hidden="true" />
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {activeTab === "filesystem" && results.filesystem_info && (
-                <div className="card">
-                  <h3 className="text-small-heading font-semibold mb-4">Información del Sistema de Archivos</h3>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="bg-base rounded-lg p-4 space-y-3">
-                      <h4 className="text-caption font-medium text-text-muted uppercase tracking-wider">General</h4>
-                      <div className="space-y-2 text-caption">
-                        <div className="flex justify-between">
-                          <span className="text-text-muted">Tipo</span>
-                          <span className="text-text-primary font-medium">{results.filesystem_info.fs_type}</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-text-muted">Tamaño bloque</span>
-                          <span className="text-text-secondary">{results.filesystem_info.block_size} bytes</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-text-muted">Nº bloques</span>
-                          <span className="text-text-secondary">{results.filesystem_info.block_count.toLocaleString()}</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-text-muted">Volumen</span>
-                          <span className="text-text-secondary">{results.filesystem_info.volume_name}</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-text-muted">Serial</span>
-                          <code className="font-mono text-text-secondary">{results.filesystem_info.volume_serial}</code>
-                        </div>
-                      </div>
-                    </div>
-                    <div className="bg-base rounded-lg p-4 space-y-3">
-                      <h4 className="text-caption font-medium text-text-muted uppercase tracking-wider">Inodos</h4>
-                      <div className="space-y-2 text-caption">
-                        <div className="flex justify-between">
-                          <span className="text-text-muted">Total inodos</span>
-                          <span className="text-text-secondary">{results.filesystem_info.inode_count.toLocaleString()}</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-text-muted">Primer inodo</span>
-                          <span className="text-text-secondary">{results.filesystem_info.first_inode}</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-text-muted">Último inodo</span>
-                          <span className="text-text-secondary">{results.filesystem_info.last_inode.toLocaleString()}</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-text-muted">Root inodo</span>
-                          <span className="text-text-secondary">{results.filesystem_info.root_inode}</span>
-                        </div>
-                        {results.filesystem_info.journal_inode !== null && (
-                          <div className="flex justify-between">
-                            <span className="text-text-muted">Journal inodo</span>
-                            <span className="text-text-secondary">{results.filesystem_info.journal_inode}</span>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {activeTab === "filetree" && (
-                <div className="card">
-                  <h3 className="text-small-heading font-semibold mb-4">Árbol de Archivos</h3>
-                  <div className="bg-base rounded-lg p-3 max-h-96 overflow-y-auto">
-                    {results.file_tree.map((entry) => (
-                      <FileTreeNode key={entry.inode} entry={entry} depth={0} />
+          {tab === "timeline" && (
+            <div className="overflow-auto max-h-96">
+              {timeline.length === 0 ? (
+                <p className="text-caption text-text-muted py-8 text-center">Sin eventos cargados.</p>
+              ) : (
+                <table className="w-full text-caption">
+                  <thead><tr className="text-text-secondary text-left"><th className="py-1">Timestamp</th><th>MACB</th><th>Inodo</th><th>Archivo</th></tr></thead>
+                  <tbody>
+                    {timeline.slice(0, 500).map((event, index) => (
+                      <tr key={`${event.inode}-${index}`} className="border-t border-border">
+                        <td className="py-1">{event.timestamp}</td>
+                        <td className="font-mono">{`${event.mtime ? "M" : "-"}${event.atime ? "A" : "-"}${event.ctime ? "C" : "-"}${event.crtime ? "B" : "-"}`}</td>
+                        <td>{event.inode}</td>
+                        <td className="truncate max-w-xs" title={event.file_name}>{event.file_name}</td>
+                      </tr>
                     ))}
-                  </div>
-                </div>
+                  </tbody>
+                </table>
               )}
-
-              {activeTab === "timeline" && (
-                <div className="card">
-                  <h3 className="text-small-heading font-semibold mb-4">Timeline de Eventos</h3>
-                  <div className="space-y-1 max-h-96 overflow-y-auto">
-                    {results.timeline.map((event, i) => (
-                      <TimelineRow key={i} event={event} />
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {activeTab === "deleted" && (
-                <div className="card">
-                  <h3 className="text-small-heading font-semibold mb-4">
-                    Archivos Eliminados ({results.deleted_files.length})
-                  </h3>
-                  <div className="space-y-2 max-h-96 overflow-y-auto">
-                    {results.deleted_files.map((file) => (
-                      <div key={file.inode} className="bg-base rounded-lg p-3 flex items-start gap-3">
-                        <div className="w-8 h-8 rounded-lg bg-error-muted flex items-center justify-center shrink-0 mt-0.5">
-                          <Trash2 className="w-4 h-4 text-error" aria-hidden="true" />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <p className="text-body font-medium text-text-primary">{file.name}</p>
-                          <p className="text-caption text-text-muted font-mono truncate">{file.full_path}</p>
-                          <div className="flex items-center gap-4 mt-1 text-caption text-text-muted">
-                            <span>{formatBytes(file.size_bytes)}</span>
-                            {file.mtime && <span>Mod: {formatDate(file.mtime)}</span>}
-                            {file.sha256 && (
-                              <span className="flex items-center gap-1">
-                                <Hash className="w-3 h-3" aria-hidden="true" />
-                                SHA-256: {file.sha256.slice(0, 16)}...
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </>
-          ) : (
-            <div className="card flex flex-col items-center justify-center py-16 text-center">
-              <div className="w-16 h-16 rounded-2xl bg-elevated flex items-center justify-center mb-4">
-                <Search className="w-8 h-8 text-text-muted" strokeWidth={1.5} aria-hidden="true" />
-              </div>
-              <h3 className="text-small-heading font-semibold text-text-primary mb-1">
-                Listo para análisis
-              </h3>
-              <p className="text-body text-text-secondary max-w-sm">
-                Configure los parámetros y ejecute el análisis SleuthKit de la imagen forense
-              </p>
             </div>
           )}
+
+          <div className="flex gap-2 text-caption text-warning border-t border-border pt-3">
+            <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>La ausencia de resultados no demuestra ausencia de evidencia: depende del sistema de archivos y del parser.</span>
+          </div>
         </div>
       </div>
-    </div>
-  );
-}
-
-function FileTreeNode({ entry, depth }: { entry: SleuthKitFileEntry; depth: number }) {
-  const [expanded, setExpanded] = useState(depth < 1);
-  const hasChildren = entry.children && entry.children.length > 0;
-  const isDir = entry.type === "directory";
-
-  return (
-    <div>
-      <div
-        className={cn(
-          "flex items-center gap-2 py-1.5 px-2 rounded hover:bg-elevated cursor-pointer transition-colors",
-          entry.is_deleted && "opacity-60"
-        )}
-        style={{ paddingLeft: `${depth * 16 + 8}px` }}
-        onClick={() => hasChildren && setExpanded(!expanded)}
-        role="treeitem"
-        aria-expanded={hasChildren ? expanded : undefined}
-      >
-        {hasChildren ? (
-          expanded ? <ChevronDown className="w-3.5 h-3.5 text-text-muted shrink-0" aria-hidden="true" /> : <ChevronRight className="w-3.5 h-3.5 text-text-muted shrink-0" aria-hidden="true" />
-        ) : (
-          <span className="w-3.5 shrink-0" />
-        )}
-        {isDir ? (
-          <Folder className="w-4 h-4 text-info shrink-0" aria-hidden="true" />
-        ) : (
-          <File className="w-4 h-4 text-text-muted shrink-0" aria-hidden="true" />
-        )}
-        <span className={cn("text-caption font-mono flex-1 truncate", entry.is_deleted && "text-error line-through")}>
-          {entry.name}
-        </span>
-        <span className="text-caption text-text-muted shrink-0">{formatBytes(entry.size_bytes)}</span>
-        {entry.is_deleted && (
-          <AlertTriangle className="w-3 h-3 text-warning shrink-0" aria-hidden="true" />
-        )}
-      </div>
-      {expanded && hasChildren && (
-        <div role="group">
-          {entry.children!.map((child) => (
-            <FileTreeNode key={child.inode} entry={child} depth={depth + 1} />
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function TimelineRow({ event }: { event: SleuthKitTimelineEvent }) {
-  const typeColors: Record<string, string> = {
-    M: "bg-info",
-    A: "bg-success",
-    C: "bg-warning",
-    B: "bg-primary",
-    MACB: "bg-error",
-  };
-
-  return (
-    <div className={cn(
-      "flex items-start gap-3 p-2.5 rounded-lg hover:bg-elevated transition-colors",
-      event.is_deleted && "bg-error-muted/30"
-    )}>
-      <div className="flex flex-col items-center shrink-0 pt-0.5">
-        <span className={cn("w-2 h-2 rounded-full", typeColors[event.type] ?? "bg-text-muted")} />
-        <div className="w-px h-full bg-border mt-1" />
-      </div>
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2 mb-0.5">
-          <span className="text-caption font-mono text-text-secondary">
-            {new Date(event.timestamp).toLocaleString("es-ES")}
-          </span>
-          <span className={cn("badge text-caption px-1.5 py-0", typeColors[event.type] ? `${typeColors[event.type]} text-base` : "bg-elevated text-text-muted")}>
-            {event.type}
-          </span>
-          {event.is_deleted && (
-            <span className="badge-error text-caption">Eliminado</span>
-          )}
-        </div>
-        <p className="text-caption font-mono text-text-primary truncate">{event.file_path}</p>
-        <p className="text-caption text-text-muted">{event.metadata}</p>
-      </div>
-      <span className="text-caption text-text-muted shrink-0">{formatBytes(event.file_size)}</span>
     </div>
   );
 }
