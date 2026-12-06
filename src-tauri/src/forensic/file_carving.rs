@@ -31,28 +31,85 @@ pub struct PhotoRecSignature {
 
 pub fn default_signatures() -> Vec<PhotoRecSignature> {
     vec![
-        PhotoRecSignature { name: "JPEG".to_string(), header: "FFD8FF".to_string(), extension: "jpg".to_string() },
-        PhotoRecSignature { name: "PNG".to_string(), header: "89504E47".to_string(), extension: "png".to_string() },
-        PhotoRecSignature { name: "PDF".to_string(), header: "25504446".to_string(), extension: "pdf".to_string() },
-        PhotoRecSignature { name: "ZIP".to_string(), header: "504B0304".to_string(), extension: "zip".to_string() },
-        PhotoRecSignature { name: "RAR".to_string(), header: "52617221".to_string(), extension: "rar".to_string() },
-        PhotoRecSignature { name: "DOCX".to_string(), header: "504B0304".to_string(), extension: "docx".to_string() },
-        PhotoRecSignature { name: "GIF".to_string(), header: "47494638".to_string(), extension: "gif".to_string() },
-        PhotoRecSignature { name: "BMP".to_string(), header: "424D".to_string(), extension: "bmp".to_string() },
-        PhotoRecSignature { name: "TIFF".to_string(), header: "49492A00".to_string(), extension: "tiff".to_string() },
-        PhotoRecSignature { name: "EXE/PE".to_string(), header: "4D5A".to_string(), extension: "exe".to_string() },
-        PhotoRecSignature { name: "ELF".to_string(), header: "7F454C46".to_string(), extension: "elf".to_string() },
-        PhotoRecSignature { name: "SQLite".to_string(), header: "53514C69746520666F726D6174203300".to_string(), extension: "db".to_string() },
-        PhotoRecSignature { name: "PST".to_string(), header: "2142444E".to_string(), extension: "pst".to_string() },
-        PhotoRecSignature { name: "PCAP".to_string(), header: "D4C3B2A1".to_string(), extension: "pcap".to_string() },
-        PhotoRecSignature { name: "7ZIP".to_string(), header: "377ABCAF271C".to_string(), extension: "7z".to_string() },
+        PhotoRecSignature {
+            name: "JPEG".to_string(),
+            header: "FFD8FF".to_string(),
+            extension: "jpg".to_string(),
+        },
+        PhotoRecSignature {
+            name: "PNG".to_string(),
+            header: "89504E47".to_string(),
+            extension: "png".to_string(),
+        },
+        PhotoRecSignature {
+            name: "PDF".to_string(),
+            header: "25504446".to_string(),
+            extension: "pdf".to_string(),
+        },
+        PhotoRecSignature {
+            name: "ZIP".to_string(),
+            header: "504B0304".to_string(),
+            extension: "zip".to_string(),
+        },
+        PhotoRecSignature {
+            name: "RAR".to_string(),
+            header: "52617221".to_string(),
+            extension: "rar".to_string(),
+        },
+        PhotoRecSignature {
+            name: "DOCX".to_string(),
+            header: "504B0304".to_string(),
+            extension: "docx".to_string(),
+        },
+        PhotoRecSignature {
+            name: "GIF".to_string(),
+            header: "47494638".to_string(),
+            extension: "gif".to_string(),
+        },
+        PhotoRecSignature {
+            name: "BMP".to_string(),
+            header: "424D".to_string(),
+            extension: "bmp".to_string(),
+        },
+        PhotoRecSignature {
+            name: "TIFF".to_string(),
+            header: "49492A00".to_string(),
+            extension: "tiff".to_string(),
+        },
+        PhotoRecSignature {
+            name: "EXE/PE".to_string(),
+            header: "4D5A".to_string(),
+            extension: "exe".to_string(),
+        },
+        PhotoRecSignature {
+            name: "ELF".to_string(),
+            header: "7F454C46".to_string(),
+            extension: "elf".to_string(),
+        },
+        PhotoRecSignature {
+            name: "SQLite".to_string(),
+            header: "53514C69746520666F726D6174203300".to_string(),
+            extension: "db".to_string(),
+        },
+        PhotoRecSignature {
+            name: "PST".to_string(),
+            header: "2142444E".to_string(),
+            extension: "pst".to_string(),
+        },
+        PhotoRecSignature {
+            name: "PCAP".to_string(),
+            header: "D4C3B2A1".to_string(),
+            extension: "pcap".to_string(),
+        },
+        PhotoRecSignature {
+            name: "7ZIP".to_string(),
+            header: "377ABCAF271C".to_string(),
+            extension: "7z".to_string(),
+        },
     ]
 }
 
-pub async fn carve_with_photorec(
-    image: &str,
-    output_dir: &str,
-) -> Result<FileCarvingResult> {
+pub async fn carve_with_photorec(image: &str, output_dir: &str) -> Result<FileCarvingResult> {
     tokio::fs::create_dir_all(output_dir).await?;
 
     let output = Command::new("photorec")
@@ -116,7 +173,9 @@ pub async fn carve_by_signatures(
             };
 
             let mut search_pos = 0usize;
-            while let Some(found_at) = find_subsequence(&buffer[..bytes_read], &header_bytes, search_pos) {
+            while let Some(found_at) =
+                find_subsequence(&buffer[..bytes_read], &header_bytes, search_pos)
+            {
                 let abs_offset = position + found_at as u64;
                 let filename = format!("carved_{}_{}.{}", abs_offset, sig.name, sig.extension);
                 let dest_path = format!("{}/{}", output_dir, filename);
@@ -159,7 +218,8 @@ fn find_subsequence(haystack: &[u8], needle: &[u8], start: usize) -> Option<usiz
     if needle.is_empty() || start >= haystack.len() {
         return None;
     }
-    haystack[start..].windows(needle.len())
+    haystack[start..]
+        .windows(needle.len())
         .position(|window| window == needle)
         .map(|pos| pos + start)
 }
@@ -191,7 +251,8 @@ fn find_end_marker(buffer: &[u8], start: usize, marker: &[u8]) -> Option<usize> 
     if marker.is_empty() || start >= buffer.len() {
         return None;
     }
-    buffer[start..].windows(marker.len())
+    buffer[start..]
+        .windows(marker.len())
         .position(|window| window == marker)
         .map(|pos| pos + start)
 }
@@ -205,13 +266,15 @@ async fn scan_output_directory(output_dir: &str) -> Result<Vec<CarvedFile>> {
         let metadata = entry.metadata().await?;
 
         if metadata.is_file() {
-            let extension = path.extension()
+            let extension = path
+                .extension()
                 .and_then(|e| e.to_str())
                 .unwrap_or("unknown")
                 .to_string();
 
             files.push(CarvedFile {
-                filename: path.file_name()
+                filename: path
+                    .file_name()
                     .unwrap_or_default()
                     .to_string_lossy()
                     .to_string(),
