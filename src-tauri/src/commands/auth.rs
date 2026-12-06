@@ -298,7 +298,7 @@ pub async fn login(
             (Some(user), valid)
         }
         None => {
-            let dummy = "$2b$12$LJ3m4ys3Gl4kOzlGwPf5xeQMHSn8dURAKIcITPlPSWgFmOqfeATm";
+            let dummy = "$2b$12$jfGJ9oD4.sUye72PXNFcp.rLv0GgRJC3WggmoJerBuqoJNEt7MuJ.";
             let _ = bcrypt::verify(&password, dummy);
             (None, false)
         }
