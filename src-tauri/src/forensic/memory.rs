@@ -66,10 +66,7 @@ pub struct SuspiciousFinding {
     pub details: String,
 }
 
-pub async fn analyze_memory(
-    memory_image: &str,
-    plugins: &[&str],
-) -> Result<VolatilityReport> {
+pub async fn analyze_memory(memory_image: &str, plugins: &[&str]) -> Result<VolatilityReport> {
     let mut analyses = Vec::new();
 
     for plugin in plugins {
@@ -177,7 +174,10 @@ fn parse_netscan(output: &str) -> Vec<NetworkConnection> {
 
         let remote_parts: Vec<&str> = parts.get(3).unwrap_or(&"").split(':').collect();
         let remote_addr = remote_parts.first().unwrap_or(&"").to_string();
-        let remote_port: u16 = remote_parts.get(1).and_then(|s| s.parse().ok()).unwrap_or(0);
+        let remote_port: u16 = remote_parts
+            .get(1)
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0);
 
         let state = parts.get(4).unwrap_or(&"").to_string();
         let pid: u32 = parts.get(5).and_then(|s| s.parse().ok()).unwrap_or(0);
@@ -216,7 +216,10 @@ fn parse_dlllist(output: &str) -> Vec<DllInfo> {
             if let Some(pid_str) = parts.iter().find(|p| p.chars().all(|c| c.is_ascii_digit())) {
                 current_pid = pid_str.parse().unwrap_or(0);
             }
-            if let Some(name) = parts.iter().find(|p| p.contains(".exe") || p.contains(".dll")) {
+            if let Some(name) = parts
+                .iter()
+                .find(|p| p.contains(".exe") || p.contains(".dll"))
+            {
                 current_name = name.to_string();
             }
             continue;
@@ -265,7 +268,8 @@ fn parse_malfind(output: &str) -> Vec<SuspiciousFinding> {
             findings.push(SuspiciousFinding {
                 plugin: "malfind".to_string(),
                 severity: "high".to_string(),
-                description: "PE header found in memory region (possible code injection)".to_string(),
+                description: "PE header found in memory region (possible code injection)"
+                    .to_string(),
                 pid: Some(pid),
                 process_name: None,
                 details: format!("{} | {}", current_section, trimmed),
@@ -365,7 +369,10 @@ pub async fn acquire_memory_lime(output_path: &str) -> Result<String> {
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(ForensatorError::ExternalTool(format!("LiME error: {}", stderr)));
+        return Err(ForensatorError::ExternalTool(format!(
+            "LiME error: {}",
+            stderr
+        )));
     }
 
     Ok(output_path.to_string())
@@ -382,7 +389,10 @@ pub async fn acquire_memory_winpmem(output_path: &str) -> Result<String> {
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(ForensatorError::ExternalTool(format!("WinPMem error: {}", stderr)));
+        return Err(ForensatorError::ExternalTool(format!(
+            "WinPMem error: {}",
+            stderr
+        )));
     }
 
     Ok(output_path.to_string())
