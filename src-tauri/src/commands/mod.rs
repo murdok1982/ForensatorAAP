@@ -1,5 +1,7 @@
+pub mod alerts;
 pub mod auth;
 pub mod cases;
+pub mod dashboard;
 pub mod disk;
 pub mod evidence;
 pub mod extraction;
