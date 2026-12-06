@@ -43,12 +43,18 @@ export default function USBDetection() {
     refetchIntervalInBackground: false,
   });
 
-  const handleAnalyze = (device: USBDevice) => {
-    addToast("info", `Iniciando análisis de ${device.name}...`);
+  const handleAnalyze = (_device: USBDevice) => {
+    addToast(
+      "warning",
+      "El analisis USB directo no esta implementado. Registre la evidencia y use el flujo de adquisicion sobre su ruta."
+    );
   };
 
-  const handleAcquire = (device: USBDevice) => {
-    addToast("info", `Iniciando adquisición forense de ${device.name}...`);
+  const handleAcquire = (_device: USBDevice) => {
+    addToast(
+      "warning",
+      "La adquisicion USB directa no esta implementada. Registre la evidencia del dispositivo y ejecute la adquisicion desde su caso."
+    );
   };
 
   const deviceList = devices ?? [];
@@ -238,14 +244,16 @@ export default function USBDetection() {
                   )}
                   <div className="flex justify-between">
                     <span className="text-text-muted">Escritura</span>
-                    <span className={selectedDevice.is_writable ? "text-warning" : "text-success"}>
-                      {selectedDevice.is_writable ? "Sí" : "No (solo lectura)"}
+                    <span className="text-warning">
+                      No verificado por el backend
                     </span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-text-muted">Conectado</span>
                     <span className="text-text-secondary">
-                      {new Date(selectedDevice.connected_at).toLocaleTimeString("es-ES")}
+                      {selectedDevice.connected_at
+                        ? new Date(selectedDevice.connected_at).toLocaleTimeString("es-ES")
+                        : "no reportado"}
                     </span>
                   </div>
                 </div>
