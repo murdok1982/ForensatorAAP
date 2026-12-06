@@ -18,7 +18,7 @@
 - [x] Sesiones hasheadas y revocables
 - [x] Autorización por caso verificada
 - [x] `npm audit --omit=dev` limpio
-- [ ] `cargo audit` ejecutado localmente (CI)
+- [x] `cargo audit` ejecutado (0 HIGH/CRITICAL; 1 MEDIUM ignorado y documentado)
 - [ ] Clave de firma custodiada y probada en un entorno real
 
 ## Integridad forense
