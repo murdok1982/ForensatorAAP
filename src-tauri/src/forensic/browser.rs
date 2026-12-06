@@ -223,7 +223,7 @@ async fn extract_chrome_history(db_path: &str) -> Result<Vec<HistoryEntry>> {
         .map_err(|e| ForensatorError::Forensic(format!("Chrome History DB: {}", e)))?;
 
     let rows: Vec<(String, String, i64, i64)> = sqlx::query_as(
-        "SELECT url, title, visit_count, last_visit_time FROM urls ORDER BY last_visit_time DESC"
+        "SELECT url, title, visit_count, last_visit_time FROM urls ORDER BY last_visit_time DESC",
     )
     .fetch_all(&pool)
     .await
@@ -231,13 +231,16 @@ async fn extract_chrome_history(db_path: &str) -> Result<Vec<HistoryEntry>> {
 
     pool.close().await;
 
-    Ok(rows.into_iter().map(|r| HistoryEntry {
-        url: r.0,
-        title: r.1,
-        visit_count: r.2,
-        last_visit_time: chrome_time_to_iso(r.3),
-        browser: "chrome".to_string(),
-    }).collect())
+    Ok(rows
+        .into_iter()
+        .map(|r| HistoryEntry {
+            url: r.0,
+            title: r.1,
+            visit_count: r.2,
+            last_visit_time: chrome_time_to_iso(r.3),
+            browser: "chrome".to_string(),
+        })
+        .collect())
 }
 
 async fn extract_chrome_cookies(db_path: &str) -> Result<Vec<CookieEntry>> {
@@ -251,7 +254,7 @@ async fn extract_chrome_cookies(db_path: &str) -> Result<Vec<CookieEntry>> {
 
     let rows: Vec<(String, String, String, String, i64, i32, i32)> = sqlx::query_as(
         "SELECT host_key, name, encrypted_value, path, expires_utc, is_secure, is_httponly \
-         FROM cookies ORDER BY expires_utc DESC"
+         FROM cookies ORDER BY expires_utc DESC",
     )
     .fetch_all(&pool)
     .await
@@ -259,16 +262,19 @@ async fn extract_chrome_cookies(db_path: &str) -> Result<Vec<CookieEntry>> {
 
     pool.close().await;
 
-    Ok(rows.into_iter().map(|r| CookieEntry {
-        host: r.0,
-        name: r.1,
-        value: hex::encode(r.2.as_bytes()),
-        path: r.3,
-        expires: chrome_time_to_iso(r.4),
-        secure: r.5 != 0,
-        http_only: r.6 != 0,
-        browser: "chrome".to_string(),
-    }).collect())
+    Ok(rows
+        .into_iter()
+        .map(|r| CookieEntry {
+            host: r.0,
+            name: r.1,
+            value: hex::encode(r.2.as_bytes()),
+            path: r.3,
+            expires: chrome_time_to_iso(r.4),
+            secure: r.5 != 0,
+            http_only: r.6 != 0,
+            browser: "chrome".to_string(),
+        })
+        .collect())
 }
 
 async fn extract_chrome_logins(db_path: &str) -> Result<Vec<LoginEntry>> {
@@ -282,7 +288,7 @@ async fn extract_chrome_logins(db_path: &str) -> Result<Vec<LoginEntry>> {
 
     let rows: Vec<(String, String, String, String)> = sqlx::query_as(
         "SELECT origin_url, username_value, password_value, form_submit_url \
-         FROM logins WHERE blacklisted_by_user = 0"
+         FROM logins WHERE blacklisted_by_user = 0",
     )
     .fetch_all(&pool)
     .await
@@ -290,13 +296,16 @@ async fn extract_chrome_logins(db_path: &str) -> Result<Vec<LoginEntry>> {
 
     pool.close().await;
 
-    Ok(rows.into_iter().map(|r| LoginEntry {
-        url: r.0,
-        username: r.1,
-        password_encrypted: hex::encode(r.2.as_bytes()),
-        form_submit_url: if r.3.is_empty() { None } else { Some(r.3) },
-        browser: "chrome".to_string(),
-    }).collect())
+    Ok(rows
+        .into_iter()
+        .map(|r| LoginEntry {
+            url: r.0,
+            username: r.1,
+            password_encrypted: hex::encode(r.2.as_bytes()),
+            form_submit_url: if r.3.is_empty() { None } else { Some(r.3) },
+            browser: "chrome".to_string(),
+        })
+        .collect())
 }
 
 async fn extract_chrome_bookmarks(file_path: &str) -> Result<Vec<BookmarkEntry>> {
@@ -314,7 +323,11 @@ async fn extract_chrome_bookmarks(file_path: &str) -> Result<Vec<BookmarkEntry>>
     Ok(bookmarks)
 }
 
-fn extract_bookmark_tree(node: &serde_json::Value, folder: &str, bookmarks: &mut Vec<BookmarkEntry>) {
+fn extract_bookmark_tree(
+    node: &serde_json::Value,
+    folder: &str,
+    bookmarks: &mut Vec<BookmarkEntry>,
+) {
     let node_type = node.get("type").and_then(|v| v.as_str()).unwrap_or("");
 
     if node_type == "folder" {
@@ -332,10 +345,22 @@ fn extract_bookmark_tree(node: &serde_json::Value, folder: &str, bookmarks: &mut
         }
     } else if node_type == "url" {
         bookmarks.push(BookmarkEntry {
-            url: node.get("url").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-            title: node.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+            url: node
+                .get("url")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string(),
+            title: node
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string(),
             folder: folder.to_string(),
-            date_added: node.get("date_added").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+            date_added: node
+                .get("date_added")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string(),
             browser: "chrome".to_string(),
         });
     }
@@ -352,7 +377,7 @@ async fn extract_firefox_history(db_path: &str) -> Result<Vec<HistoryEntry>> {
 
     let rows: Vec<(String, String, i64, i64)> = sqlx::query_as(
         "SELECT url, title, visit_count, last_visit_date \
-         FROM moz_places WHERE visit_count > 0 ORDER BY last_visit_date DESC"
+         FROM moz_places WHERE visit_count > 0 ORDER BY last_visit_date DESC",
     )
     .fetch_all(&pool)
     .await
@@ -360,13 +385,16 @@ async fn extract_firefox_history(db_path: &str) -> Result<Vec<HistoryEntry>> {
 
     pool.close().await;
 
-    Ok(rows.into_iter().map(|r| HistoryEntry {
-        url: r.0,
-        title: r.1,
-        visit_count: r.2,
-        last_visit_time: microseconds_to_iso(r.3),
-        browser: "firefox".to_string(),
-    }).collect())
+    Ok(rows
+        .into_iter()
+        .map(|r| HistoryEntry {
+            url: r.0,
+            title: r.1,
+            visit_count: r.2,
+            last_visit_time: microseconds_to_iso(r.3),
+            browser: "firefox".to_string(),
+        })
+        .collect())
 }
 
 async fn extract_firefox_bookmarks(db_path: &str) -> Result<Vec<BookmarkEntry>> {
@@ -383,7 +411,7 @@ async fn extract_firefox_bookmarks(db_path: &str) -> Result<Vec<BookmarkEntry>> 
          FROM moz_bookmarks b \
          JOIN moz_places p ON b.fk = p.id \
          LEFT JOIN moz_bookmarks pf ON b.parent = pf.id \
-         WHERE b.type = 1"
+         WHERE b.type = 1",
     )
     .fetch_all(&pool)
     .await
@@ -391,13 +419,16 @@ async fn extract_firefox_bookmarks(db_path: &str) -> Result<Vec<BookmarkEntry>> 
 
     pool.close().await;
 
-    Ok(rows.into_iter().map(|r| BookmarkEntry {
-        url: r.0,
-        title: r.1,
-        folder: r.2,
-        date_added: microseconds_to_iso(r.3),
-        browser: "firefox".to_string(),
-    }).collect())
+    Ok(rows
+        .into_iter()
+        .map(|r| BookmarkEntry {
+            url: r.0,
+            title: r.1,
+            folder: r.2,
+            date_added: microseconds_to_iso(r.3),
+            browser: "firefox".to_string(),
+        })
+        .collect())
 }
 
 async fn extract_firefox_cookies(db_path: &str) -> Result<Vec<CookieEntry>> {
@@ -411,7 +442,7 @@ async fn extract_firefox_cookies(db_path: &str) -> Result<Vec<CookieEntry>> {
 
     let rows: Vec<(String, String, String, String, i64, i32, i32)> = sqlx::query_as(
         "SELECT host, name, value, path, expiry, isSecure, isHttpOnly \
-         FROM moz_cookies ORDER BY expiry DESC"
+         FROM moz_cookies ORDER BY expiry DESC",
     )
     .fetch_all(&pool)
     .await
@@ -419,18 +450,21 @@ async fn extract_firefox_cookies(db_path: &str) -> Result<Vec<CookieEntry>> {
 
     pool.close().await;
 
-    Ok(rows.into_iter().map(|r| CookieEntry {
-        host: r.0,
-        name: r.1,
-        value: r.2,
-        path: r.3,
-        expires: chrono::DateTime::from_timestamp(r.4, 0)
-            .map(|dt| dt.to_rfc3339())
-            .unwrap_or_default(),
-        secure: r.5 != 0,
-        http_only: r.6 != 0,
-        browser: "firefox".to_string(),
-    }).collect())
+    Ok(rows
+        .into_iter()
+        .map(|r| CookieEntry {
+            host: r.0,
+            name: r.1,
+            value: r.2,
+            path: r.3,
+            expires: chrono::DateTime::from_timestamp(r.4, 0)
+                .map(|dt| dt.to_rfc3339())
+                .unwrap_or_default(),
+            secure: r.5 != 0,
+            http_only: r.6 != 0,
+            browser: "firefox".to_string(),
+        })
+        .collect())
 }
 
 async fn extract_firefox_form_history(db_path: &str) -> Result<Vec<LoginEntry>> {
@@ -443,7 +477,7 @@ async fn extract_firefox_form_history(db_path: &str) -> Result<Vec<LoginEntry>> 
         .map_err(|e| ForensatorError::Forensic(format!("Firefox form history DB: {}", e)))?;
 
     let rows: Vec<(String, String, i64)> = sqlx::query_as(
-        "SELECT fieldname, value, firstUsed FROM moz_formhistory ORDER BY firstUsed DESC"
+        "SELECT fieldname, value, firstUsed FROM moz_formhistory ORDER BY firstUsed DESC",
     )
     .fetch_all(&pool)
     .await
@@ -451,13 +485,16 @@ async fn extract_firefox_form_history(db_path: &str) -> Result<Vec<LoginEntry>> 
 
     pool.close().await;
 
-    Ok(rows.into_iter().map(|r| LoginEntry {
-        url: String::new(),
-        username: r.0,
-        password_encrypted: r.1,
-        form_submit_url: None,
-        browser: "firefox".to_string(),
-    }).collect())
+    Ok(rows
+        .into_iter()
+        .map(|r| LoginEntry {
+            url: String::new(),
+            username: r.0,
+            password_encrypted: r.1,
+            form_submit_url: None,
+            browser: "firefox".to_string(),
+        })
+        .collect())
 }
 
 fn chrome_time_to_iso(chrome_time: i64) -> String {
