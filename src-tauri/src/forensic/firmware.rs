@@ -45,7 +45,10 @@ pub struct FirmwareAnalysisResult {
     pub findings: Vec<FirmwareFinding>,
 }
 
-pub async fn analyze_firmware(firmware_path: &str, output_dir: &str) -> Result<FirmwareAnalysisResult> {
+pub async fn analyze_firmware(
+    firmware_path: &str,
+    output_dir: &str,
+) -> Result<FirmwareAnalysisResult> {
     let path = Path::new(firmware_path);
     let metadata = tokio::fs::metadata(path).await?;
     let file_size = metadata.len();
@@ -90,7 +93,11 @@ async fn run_binwalk(firmware_path: &str, output_dir: &str) -> Result<Vec<Firmwa
     let mut file_systems = Vec::new();
 
     for line in stdout.lines() {
-        if line.contains("filesystem") || line.contains("Squashfs") || line.contains("cramfs") || line.contains("jffs2") {
+        if line.contains("filesystem")
+            || line.contains("Squashfs")
+            || line.contains("cramfs")
+            || line.contains("jffs2")
+        {
             file_systems.push(FirmwareFileSystem {
                 fs_type: line.trim().to_string(),
                 offset: 0,
@@ -113,7 +120,9 @@ async fn detect_file_type(firmware_path: &str) -> Result<Option<String>> {
         .await;
 
     match output {
-        Ok(out) => Ok(Some(String::from_utf8_lossy(&out.stdout).trim().to_string())),
+        Ok(out) => Ok(Some(
+            String::from_utf8_lossy(&out.stdout).trim().to_string(),
+        )),
         Err(_) => Ok(None),
     }
 }
@@ -135,7 +144,9 @@ async fn extract_strings(firmware_path: &str) -> Result<Vec<String>> {
 
 fn search_credentials(strings: &[String]) -> Vec<String> {
     let mut credentials = Vec::new();
-    let patterns = ["password", "passwd", "admin", "root", "secret", "api_key", "token"];
+    let patterns = [
+        "password", "passwd", "admin", "root", "secret", "api_key", "token",
+    ];
 
     for s in strings {
         let lower = s.to_lowercase();
@@ -150,7 +161,10 @@ fn search_credentials(strings: &[String]) -> Vec<String> {
     credentials
 }
 
-fn analyze_findings(strings: &[String], file_systems: &[FirmwareFileSystem]) -> Vec<FirmwareFinding> {
+fn analyze_findings(
+    strings: &[String],
+    file_systems: &[FirmwareFileSystem],
+) -> Vec<FirmwareFinding> {
     let mut findings = Vec::new();
 
     let suspicious_patterns = [
