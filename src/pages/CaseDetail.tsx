@@ -97,7 +97,7 @@ export default function CaseDetail() {
             <h1 className="text-heading font-bold">{caseData.case_number}</h1>
             <span className={getStatusColor(caseData.status)}>{caseData.status.replace("_", " ")}</span>
             <span className={cn("text-caption font-medium", getPriorityColor(caseData.priority))}>
-              {caseData.priority.toUpperCase()}
+              {(caseData.priority ?? "medium").toUpperCase()}
             </span>
           </div>
           <p className="text-body text-text-secondary">{caseData.title}</p>
