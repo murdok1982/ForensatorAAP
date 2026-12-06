@@ -73,11 +73,20 @@ pub async fn extract_whatsapp(database_path: &str) -> Result<Vec<WhatsAppMessage
         .await
         .map_err(|e| ForensatorError::Forensic(format!("WhatsApp DB open failed: {}", e)))?;
 
-    let rows: Vec<(String, String, i32, String, i64, Option<String>, Option<String>)> = sqlx::query_as(
+    #[allow(clippy::type_complexity)]
+    let rows: Vec<(
+        String,
+        String,
+        i32,
+        String,
+        i64,
+        Option<String>,
+        Option<String>,
+    )> = sqlx::query_as(
         "SELECT key_remote_jid, COALESCE(data, ''), from_me, \
          datetime(timestamp/1000, 'unixepoch'), timestamp, \
          media_url, media_mime_type \
-         FROM messages ORDER BY timestamp DESC"
+         FROM messages ORDER BY timestamp DESC",
     )
     .fetch_all(&pool)
     .await
@@ -85,15 +94,18 @@ pub async fn extract_whatsapp(database_path: &str) -> Result<Vec<WhatsAppMessage
 
     pool.close().await;
 
-    let messages = rows.into_iter().map(|r| WhatsAppMessage {
-        id: uuid::Uuid::new_v4().to_string(),
-        remote_jid: r.0,
-        from_me: r.2 != 0,
-        data: r.1,
-        timestamp: r.3,
-        media_url: r.5,
-        media_mime: r.6,
-    }).collect();
+    let messages = rows
+        .into_iter()
+        .map(|r| WhatsAppMessage {
+            id: uuid::Uuid::new_v4().to_string(),
+            remote_jid: r.0,
+            from_me: r.2 != 0,
+            data: r.1,
+            timestamp: r.3,
+            media_url: r.5,
+            media_mime: r.6,
+        })
+        .collect();
 
     Ok(messages)
 }
@@ -107,9 +119,10 @@ pub async fn extract_signal(database_path: &str) -> Result<Vec<SignalMessage>> {
         .await
         .map_err(|e| ForensatorError::Forensic(format!("Signal DB open failed: {}", e)))?;
 
+    #[allow(clippy::type_complexity)]
     let rows: Vec<(i64, i64, String, String, i64, i64, i32, i32)> = sqlx::query_as(
         "SELECT _id, thread_id, address, body, date_sent, date_received, type, read \
-         FROM sms ORDER BY date_sent DESC"
+         FROM sms ORDER BY date_sent DESC",
     )
     .fetch_all(&pool)
     .await
@@ -117,16 +130,19 @@ pub async fn extract_signal(database_path: &str) -> Result<Vec<SignalMessage>> {
 
     pool.close().await;
 
-    let messages = rows.into_iter().map(|r| SignalMessage {
-        id: r.0,
-        thread_id: r.1,
-        address: r.2,
-        body: r.3,
-        date_sent: r.4,
-        date_received: r.5,
-        r#type: r.6,
-        read: r.7 != 0,
-    }).collect();
+    let messages = rows
+        .into_iter()
+        .map(|r| SignalMessage {
+            id: r.0,
+            thread_id: r.1,
+            address: r.2,
+            body: r.3,
+            date_sent: r.4,
+            date_received: r.5,
+            r#type: r.6,
+            read: r.7 != 0,
+        })
+        .collect();
 
     Ok(messages)
 }
@@ -144,7 +160,7 @@ pub async fn extract_chrome_history(database_path: &str) -> Result<Vec<BrowserHi
         "SELECT u.url, u.title, u.visit_count, v.visit_time \
          FROM urls u \
          LEFT JOIN visits v ON u.id = v.url \
-         ORDER BY v.visit_time DESC"
+         ORDER BY v.visit_time DESC",
     )
     .fetch_all(&pool)
     .await
@@ -152,13 +168,16 @@ pub async fn extract_chrome_history(database_path: &str) -> Result<Vec<BrowserHi
 
     pool.close().await;
 
-    let entries = rows.into_iter().map(|r| BrowserHistoryEntry {
-        url: r.0,
-        title: r.1,
-        visit_count: r.2,
-        last_visit: chrome_time_to_iso(r.3),
-        source: "chrome".to_string(),
-    }).collect();
+    let entries = rows
+        .into_iter()
+        .map(|r| BrowserHistoryEntry {
+            url: r.0,
+            title: r.1,
+            visit_count: r.2,
+            last_visit: chrome_time_to_iso(r.3),
+            source: "chrome".to_string(),
+        })
+        .collect();
 
     Ok(entries)
 }
@@ -176,7 +195,7 @@ pub async fn extract_firefox_history(database_path: &str) -> Result<Vec<BrowserH
         "SELECT h.url, h.title, h.visit_count, h.last_visit_date \
          FROM moz_places h \
          WHERE h.visit_count > 0 \
-         ORDER BY h.last_visit_date DESC"
+         ORDER BY h.last_visit_date DESC",
     )
     .fetch_all(&pool)
     .await
@@ -184,13 +203,16 @@ pub async fn extract_firefox_history(database_path: &str) -> Result<Vec<BrowserH
 
     pool.close().await;
 
-    let entries = rows.into_iter().map(|r| BrowserHistoryEntry {
-        url: r.0,
-        title: r.1,
-        visit_count: r.2,
-        last_visit: microseconds_to_iso(r.3),
-        source: "firefox".to_string(),
-    }).collect();
+    let entries = rows
+        .into_iter()
+        .map(|r| BrowserHistoryEntry {
+            url: r.0,
+            title: r.1,
+            visit_count: r.2,
+            last_visit: microseconds_to_iso(r.3),
+            source: "firefox".to_string(),
+        })
+        .collect();
 
     Ok(entries)
 }
@@ -207,7 +229,7 @@ pub async fn extract_google_maps_cache(database_path: &str) -> Result<Vec<GeoLoc
     let rows: Vec<(f64, f64, i64)> = sqlx::query_as(
         "SELECT latitude, longitude, timestamp \
          FROM my_location_history \
-         ORDER BY timestamp DESC"
+         ORDER BY timestamp DESC",
     )
     .fetch_all(&pool)
     .await
@@ -215,15 +237,18 @@ pub async fn extract_google_maps_cache(database_path: &str) -> Result<Vec<GeoLoc
 
     pool.close().await;
 
-    Ok(rows.into_iter().map(|r| GeoLocationPoint {
-        latitude: r.0,
-        longitude: r.1,
-        timestamp: chrono::DateTime::from_timestamp(r.2 / 1000, 0)
-            .map(|dt| dt.to_rfc3339())
-            .unwrap_or_default(),
-        accuracy: None,
-        source: "google_maps".to_string(),
-    }).collect())
+    Ok(rows
+        .into_iter()
+        .map(|r| GeoLocationPoint {
+            latitude: r.0,
+            longitude: r.1,
+            timestamp: chrono::DateTime::from_timestamp(r.2 / 1000, 0)
+                .map(|dt| dt.to_rfc3339())
+                .unwrap_or_default(),
+            accuracy: None,
+            source: "google_maps".to_string(),
+        })
+        .collect())
 }
 
 pub async fn extract_photo_exif(photo_dir: &str) -> Result<Vec<ExifData>> {
@@ -232,7 +257,8 @@ pub async fn extract_photo_exif(photo_dir: &str) -> Result<Vec<ExifData>> {
 
     while let Some(entry) = entries.next_entry().await? {
         let path = entry.path();
-        let extension = path.extension()
+        let extension = path
+            .extension()
             .and_then(|e| e.to_str())
             .unwrap_or("")
             .to_lowercase();
@@ -264,19 +290,23 @@ async fn parse_exif_from_file(file_path: &str) -> Result<ExifData> {
     let json: serde_json::Value = serde_json::from_str(&stdout)
         .map_err(|e| ForensatorError::Forensic(format!("EXIF parse error: {}", e)))?;
 
-    let item = json.as_array()
+    let item = json
+        .as_array()
         .and_then(|arr| arr.first())
         .ok_or_else(|| ForensatorError::Forensic("No EXIF data found".to_string()))?;
 
     let latitude = item.get("GPSLatitude").and_then(|v| v.as_f64());
     let longitude = item.get("GPSLongitude").and_then(|v| v.as_f64());
-    let datetime = item.get("DateTimeOriginal")
+    let datetime = item
+        .get("DateTimeOriginal")
         .and_then(|v| v.as_str())
         .map(|s| s.to_string());
-    let camera_make = item.get("Make")
+    let camera_make = item
+        .get("Make")
         .and_then(|v| v.as_str())
         .map(|s| s.to_string());
-    let camera_model = item.get("Model")
+    let camera_model = item
+        .get("Model")
         .and_then(|v| v.as_str())
         .map(|s| s.to_string());
 
