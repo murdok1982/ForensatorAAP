@@ -141,7 +141,7 @@ export default function Cases() {
       ) : (
         <div className="space-y-2" role="list" aria-label="Lista de casos">
           {filtered.map((c: Case) => {
-            const PriorityIcon = priorityIcons[c.priority] || AlertCircle;
+            const PriorityIcon = priorityIcons[c.priority ?? "medium"] || AlertCircle;
             return (
               <Link
                 key={c.id}
@@ -187,22 +187,17 @@ export default function Cases() {
                     </div>
                     <p className="text-body font-medium mt-0.5">{c.title}</p>
                     <p className="text-caption text-text-secondary mt-0.5 line-clamp-1">
-                      {c.description}
+                      {c.description ?? ""}
                     </p>
                   </div>
                 </div>
                 <div className="flex items-center gap-4">
                   <div className="text-right">
                     <p className={cn("text-caption font-medium", getPriorityColor(c.priority))}>
-                      {c.priority.toUpperCase()}
+                      {(c.priority ?? "medium").toUpperCase()}
                     </p>
                     <p className="text-caption text-text-muted">{formatDate(c.updated_at)}</p>
                   </div>
-                  {c.evidence_count !== undefined && (
-                    <div className="bg-elevated px-2 py-1 rounded text-caption text-text-secondary">
-                      {c.evidence_count} ev.
-                    </div>
-                  )}
                 </div>
               </Link>
             );
