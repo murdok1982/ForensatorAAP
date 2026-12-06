@@ -68,8 +68,8 @@ export default function ModuleView() {
 function DiskModule() {
   const [destPath, setDestPath] = useState("/forensics/images/case42_evidence1.raw");
   const [format, setFormat] = useState("raw");
-  const { user, evidenceId, setEvidenceId, mutation, estado } = useForensicAnalysis(() =>
-    api.disk.startImaging(evidenceId, destPath, format, user?.id ?? "")
+  const { evidenceId, setEvidenceId, mutation, estado } = useForensicAnalysis(() =>
+    api.disk.startImaging(evidenceId, destPath, format)
   );
 
   return (
@@ -106,8 +106,8 @@ function DiskModule() {
 }
 
 function MemoryModule() {
-  const { user, evidenceId, setEvidenceId, mutation, estado } = useForensicAnalysis(() =>
-    api.memory.startAnalysis(evidenceId, user?.id ?? "")
+  const { evidenceId, setEvidenceId, mutation, estado } = useForensicAnalysis(() =>
+    api.memory.startAnalysis(evidenceId)
   );
 
   return (
@@ -146,13 +146,12 @@ function MobileModule() {
   const [selectedDevice, setSelectedDevice] = useState<MobileDevice | null>(null);
   const [outputDir, setOutputDir] = useState("/forensics/extractions/mobile");
 
-  const { user, evidenceId, setEvidenceId, mutation, estado } = useForensicAnalysis(() =>
+  const { evidenceId, setEvidenceId, mutation, estado } = useForensicAnalysis(() =>
     api.mobile.startExtraction(
       evidenceId,
-      selectedDevice?.type ?? "android",
+      selectedDevice?.device_type ?? "android",
       selectedDevice?.serial ?? "",
-      outputDir,
-      user?.id ?? ""
+      outputDir
     )
   );
 
@@ -180,15 +179,15 @@ function MobileModule() {
         </div>
         <div className="space-y-2">
           {todosLosDispositivos.map((d: MobileDevice) => (
-            <div key={d.serial} onClick={() => setSelectedDevice(d)} className={cn("bg-elevated rounded-lg p-3 flex items-center justify-between cursor-pointer transition-colors", selectedDevice?.serial === d.serial ? "ring-1 ring-primary" : "hover:bg-border")}>
+            <div key={d.id} onClick={() => setSelectedDevice(d)} className={cn("bg-elevated rounded-lg p-3 flex items-center justify-between cursor-pointer transition-colors", selectedDevice?.id === d.id ? "ring-1 ring-primary" : "hover:bg-border")}>
               <div className="flex items-center gap-3">
                 <Smartphone className="w-5 h-5 text-success" aria-hidden="true" />
                 <div>
                   <p className="text-body font-medium">{d.name}</p>
-                  <p className="text-caption text-text-muted font-mono">S/N: {d.serial}</p>
+                  <p className="text-caption text-text-muted font-mono">S/N: {d.serial ?? "no reportado"}</p>
                 </div>
               </div>
-              <span className="badge-success">{d.state}</span>
+              <span className="badge-success">{d.device_type}</span>
             </div>
           ))}
           {todosLosDispositivos.length === 0 && (
@@ -217,7 +216,7 @@ function MobileModule() {
         title="Extraccion"
         idleDescription="Seleccione dispositivo y ejecute la extraccion de datos"
         runningDescription={`Extrayendo datos de ${selectedDevice?.name ?? "dispositivo"}...`}
-        extraInfo={selectedDevice ? [{ label: "Dispositivo", value: selectedDevice.name }, { label: "Tipo", value: selectedDevice.type }] : undefined}
+        extraInfo={selectedDevice ? [{ label: "Dispositivo", value: selectedDevice.name }, { label: "Tipo", value: selectedDevice.device_type }] : undefined}
       />
     </div>
   );
@@ -225,8 +224,8 @@ function MobileModule() {
 
 function NetworkModule() {
   const [pcapPath, setPcapPath] = useState("/forensics/pcaps/capture_2026-06-09.pcap");
-  const { user, evidenceId, setEvidenceId, mutation, estado } = useForensicAnalysis(() =>
-    api.network.startAnalysis(evidenceId, pcapPath, user?.id ?? "")
+  const { evidenceId, setEvidenceId, mutation, estado } = useForensicAnalysis(() =>
+    api.network.startAnalysis(evidenceId, pcapPath)
   );
 
   return (
@@ -265,8 +264,8 @@ function NetworkModule() {
 function LogsModule() {
   const [osType, setOsType] = useState("windows");
   const [sourcePath, setSourcePath] = useState("C:\\Windows\\System32\\winevt\\Logs");
-  const { user, evidenceId, setEvidenceId, mutation, estado } = useForensicAnalysis(() =>
-    api.logs.startAnalysis(evidenceId, osType, sourcePath, user?.id ?? "")
+  const { evidenceId, setEvidenceId, mutation, estado } = useForensicAnalysis(() =>
+    api.logs.startAnalysis(evidenceId, osType, sourcePath)
   );
 
   return (
@@ -305,8 +304,8 @@ function LogsModule() {
 function FirmwareModule() {
   const [firmwarePath, setFirmwarePath] = useState("/forensics/firmware/smartwatch_fw.bin");
   const [outputDir, setOutputDir] = useState("/forensics/firmware/output");
-  const { user, evidenceId, setEvidenceId, mutation, estado } = useForensicAnalysis(() =>
-    api.firmware.startAnalysis(evidenceId, firmwarePath, outputDir, user?.id ?? "")
+  const { evidenceId, setEvidenceId, mutation, estado } = useForensicAnalysis(() =>
+    api.firmware.startAnalysis(evidenceId, firmwarePath, outputDir)
   );
 
   return (
