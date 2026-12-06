@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { User } from "@/lib/types";
+import type { BootstrapRequest, User } from "@/lib/types";
 import { api } from "@/lib/api";
 import { setToken, getToken, clearToken } from "@/lib/tokenManager";
 
@@ -9,6 +9,7 @@ interface AuthState {
   isLoading: boolean;
   error: string | null;
   login: (username: string, password: string) => Promise<void>;
+  bootstrap: (request: BootstrapRequest) => Promise<void>;
   logout: () => Promise<void>;
   checkAuth: () => Promise<void>;
 }
@@ -19,7 +20,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   isLoading: true,
   error: null,
 
-  login: async (username: string, password: string) => {
+  login: async (username, password) => {
     set({ isLoading: true, error: null });
     try {
       const response = await api.auth.login(username, password);
@@ -31,11 +32,26 @@ export const useAuthStore = create<AuthState>((set) => ({
     }
   },
 
+  bootstrap: async (request) => {
+    set({ isLoading: true, error: null });
+    try {
+      const response = await api.auth.bootstrapAdministrator(request);
+      setToken(response.token);
+      set({ user: response.user, isAuthenticated: true, isLoading: false });
+    } catch (err) {
+      set({ error: String(err), isLoading: false });
+      throw err;
+    }
+  },
+
   logout: async () => {
     const token = getToken() || "";
-    await api.auth.logout(token);
-    clearToken();
-    set({ user: null, isAuthenticated: false });
+    try {
+      await api.auth.logout(token);
+    } finally {
+      clearToken();
+      set({ user: null, isAuthenticated: false });
+    }
   },
 
   checkAuth: async () => {
