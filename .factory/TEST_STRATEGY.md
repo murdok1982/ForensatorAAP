@@ -30,7 +30,7 @@ que los modos de fallo son explícitos.
 ## Cobertura actual (Iteration 1)
 
 - `core`: 45 tests.
-- `src-tauri/tests/security_integrity.rs`: 5 tests.
+- `src-tauri`: 7 tests (2 PDF + 5 integración).
 - `src/lib/utils.test.ts`: 5 tests.
 
 ## Brechas
