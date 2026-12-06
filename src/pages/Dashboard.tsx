@@ -26,11 +26,6 @@ import {
   CartesianGrid,
   Tooltip,
   ResponsiveContainer,
-  PieChart,
-  Pie,
-  Cell,
-  BarChart,
-  Bar,
 } from "recharts";
 
 const quickModules = [
@@ -42,7 +37,6 @@ const quickModules = [
   { to: "/extraction-techniques", label: "Extracción", icon: Wrench, color: "text-warning", desc: "Todas las técnicas" },
 ];
 
-const evidenceColors = ["#06a7ef", "#12b76a", "#f79009", "#f04438", "#2e90fa", "#7a5af8"];
 
 export default function Dashboard() {
   const { data: metrics, isLoading: metricsLoading } = useQuery<DashboardMetrics>({
@@ -66,42 +60,33 @@ export default function Dashboard() {
     queryFn: () => api.alerts.list(),
   });
 
-  const displayMetrics: DashboardMetrics = metrics ?? {
-    total_cases: 0,
-    active_cases: 0,
-    connected_devices: 0,
-    analyses_in_progress: 0,
-    completed_today: 0,
-    evidences_processed: 0,
-    pending_evidences: 0,
-    critical_alerts: 0,
-  };
+  const displayMetrics = metrics;
 
   const statCards = [
     {
       label: "Casos Activos",
-      value: displayMetrics.active_cases,
+      value: displayMetrics?.active_cases ?? "—",
       icon: FolderOpen,
       color: "text-primary",
       bg: "bg-primary-muted",
     },
     {
       label: "Dispositivos USB",
-      value: displayMetrics.connected_devices,
+      value: displayMetrics?.connected_devices ?? "—",
       icon: Usb,
       color: "text-info",
       bg: "bg-info-muted",
     },
     {
       label: "Análisis en Progreso",
-      value: displayMetrics.analyses_in_progress,
+      value: displayMetrics?.analyses_in_progress ?? "—",
       icon: Activity,
       color: "text-warning",
       bg: "bg-warning-muted",
     },
     {
       label: "Completados Hoy",
-      value: displayMetrics.completed_today,
+      value: displayMetrics?.completed_today ?? "—",
       icon: CheckCircle,
       color: "text-success",
       bg: "bg-success-muted",
@@ -129,22 +114,19 @@ export default function Dashboard() {
     []
   );
 
-  const evidenceTypeData = [
-    { type: "Disco", count: 35, color: evidenceColors[0] },
-    { type: "Móvil", count: 25, color: evidenceColors[1] },
-    { type: "Memoria", count: 15, color: evidenceColors[2] },
-    { type: "Red", count: 12, color: evidenceColors[3] },
-    { type: "Firmware", count: 8, color: evidenceColors[4] },
-    { type: "Otros", count: 5, color: evidenceColors[5] },
-  ];
-
-  const techniqueUsage = [
-    { name: "SleuthKit", count: 42 },
-    { name: "Volatility", count: 38 },
-    { name: "ADB", count: 27 },
-    { name: "tshark", count: 22 },
-    { name: "binwalk", count: 15 },
-    { name: "PhotoRec", count: 12 },
+  const implementedTechniques = [
+    "RAW con verificación independiente",
+    "E01 mediante ewfacquire/ewfverify",
+    "AFF4 mediante aff4imager",
+    "The Sleuth Kit (filesystem, timeline)",
+    "Volatility 3 (plugins de memoria)",
+    "PhotoRec (file carving)",
+    "Firmware (binwalk/strings)",
+    "PCAP (tshark)",
+    "Artefactos Windows/Linux/macOS",
+    "Navegadores Chrome/Firefox",
+    "Detección de cifrado",
+    "Indicadores antiforenses",
   ];
 
   const unreadAlerts = (alerts ?? []).filter((a: ForensicAlert) => !a.read);
@@ -264,60 +246,30 @@ export default function Dashboard() {
       <div className="grid grid-cols-3 gap-4">
         <div className="card">
           <h2 className="text-small-heading font-semibold mb-4">Tipos de Evidencia</h2>
-          <ResponsiveContainer width="100%" height={200}>
-            <PieChart>
-              <Pie
-                data={evidenceTypeData}
-                cx="50%"
-                cy="50%"
-                innerRadius={50}
-                outerRadius={80}
-                paddingAngle={3}
-                dataKey="count"
-              >
-                {evidenceTypeData.map((entry, index) => (
-                  <Cell key={`cell-${index}`} fill={entry.color} />
-                ))}
-              </Pie>
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: "#131825",
-                  border: "1px solid #2a3148",
-                  borderRadius: "8px",
-                  color: "#e4e7ec",
-                }}
-              />
-            </PieChart>
-          </ResponsiveContainer>
-          <div className="grid grid-cols-2 gap-2 mt-2">
-            {evidenceTypeData.map((item) => (
-              <div key={item.type} className="flex items-center gap-2 text-caption">
-                <div className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
-                <span className="text-text-secondary">{item.type}</span>
-                <span className="text-text-muted ml-auto">{item.count}</span>
-              </div>
-            ))}
+          <div className="flex flex-col items-center justify-center h-48 text-center">
+            <HardDrive className="w-8 h-8 text-text-muted mb-2" aria-hidden="true" />
+            <p className="text-caption text-text-muted max-w-xs">
+              Este panel no tiene una consulta agregada de evidencias. No se muestran porcentajes simulados.
+            </p>
+            <Link to="/cases" className="text-caption text-primary hover:underline mt-2">
+              Abrir un caso para ver su evidencia real
+            </Link>
           </div>
         </div>
 
         <div className="card">
-          <h2 className="text-small-heading font-semibold mb-4">Técnicas Más Usadas</h2>
-          <ResponsiveContainer width="100%" height={240}>
-            <BarChart data={techniqueUsage} layout="vertical">
-              <CartesianGrid strokeDasharray="3 3" stroke="#2a3148" horizontal={false} />
-              <XAxis type="number" stroke="#667085" fontSize={12} />
-              <YAxis type="category" dataKey="name" stroke="#667085" fontSize={11} width={70} />
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: "#131825",
-                  border: "1px solid #2a3148",
-                  borderRadius: "8px",
-                  color: "#e4e7ec",
-                }}
-              />
-              <Bar dataKey="count" fill="#06a7ef" radius={[0, 4, 4, 0]} name="Usos" />
-            </BarChart>
-          </ResponsiveContainer>
+          <h2 className="text-small-heading font-semibold mb-4">Capacidades implementadas</h2>
+          <p className="text-caption text-text-muted mb-3">
+            Catálogo de adaptadores reales. No es un contador de uso.
+          </p>
+          <ul className="space-y-1 max-h-60 overflow-y-auto">
+            {implementedTechniques.map((technique) => (
+              <li key={technique} className="flex items-center gap-2 text-caption text-text-secondary">
+                <CheckCircle className="w-3.5 h-3.5 text-success shrink-0" aria-hidden="true" />
+                {technique}
+              </li>
+            ))}
+          </ul>
         </div>
 
         <div className="card">
